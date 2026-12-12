@@ -1,0 +1,36 @@
+name: Shiguang Private Read Access Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shiguang-private-read-check
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Shiguang token can read private repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test read-only Git access without downloading source
+        shell: bash
+        env:
+          SHIGUANG_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SHIGUANG_TOKEN}" ]; then
+            echo "::error::SHIGUANG_READ_TOKEN is missing or unavailable to this workflow."
+            exit 2
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SHIGUANG_TOKEN" | base64 -w0)"
+          if git -c http.extraheader="AUTHORIZATION: basic $AUTH" ls-remote https://github.com/Fishbone67/shiguang-home.git HEAD >/dev/null 2>&1; then
+            echo "PASS: SHIGUANG_READ_TOKEN can read Fishbone67/shiguang-home."
+          else
+            echo "::error::Token was supplied but private repository read failed. Check token expiry, selected repository, and Contents: Read-only permission."
+            exit 1
+          fi
+          unset AUTH SHIGUANG_TOKEN
