@@ -30,22 +30,62 @@ jobs:
       REPORT_FILE: unreal-source-audit-${{ inputs.game }}.md
 
     steps:
-      - name: Validate selected repository token
+      - name: Validate Shiguang read token
+        if: ${{ inputs.game == 'shiguang' }}
         shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${TARGET_TOKEN}" ]; then
-            echo "::error::The selected repository read token is missing."
-            exit 2
-          fi
-          echo "Selected repository: ${TARGET_REPO}"
-          echo "Token presence: confirmed (value not displayed)"
+          test -n "${REPO_TOKEN}" || { echo "::error::SHIGUANG_READ_TOKEN is missing."; exit 2; }
+          echo "Shiguang read token presence: confirmed (value not displayed)"
 
-      - name: Checkout selected private game repository (read-only)
+      - name: Validate Jiuxiao read token
+        if: ${{ inputs.game == 'jiuxiao' }}
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.JIUXIAO_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${REPO_TOKEN}" || { echo "::error::JIUXIAO_READ_TOKEN is missing."; exit 2; }
+          echo "Jiuxiao read token presence: confirmed (value not displayed)"
+
+      - name: Validate Mistbound read token
+        if: ${{ inputs.game == 'mistbound' }}
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${REPO_TOKEN}" || { echo "::error::MISTBOUND_READ_TOKEN is missing."; exit 2; }
+          echo "Mistbound read token presence: confirmed (value not displayed)"
+
+      - name: Checkout Shiguang (read-only)
+        if: ${{ inputs.game == 'shiguang' }}
         uses: actions/checkout@v4
         with:
-          repository: ${{ env.TARGET_REPO }}
-          token: ${{ env.TARGET_TOKEN }}
+          repository: Fishbone67/shiguang-home
+          token: ${{ secrets.SHIGUANG_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout Jiuxiao (read-only)
+        if: ${{ inputs.game == 'jiuxiao' }}
+        uses: actions/checkout@v4
+        with:
+          repository: Fishbone67/jiuxiao
+          token: ${{ secrets.JIUXIAO_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout Mistbound (read-only)
+        if: ${{ inputs.game == 'mistbound' }}
+        uses: actions/checkout@v4
+        with:
+          repository: Fishbone67/mistbound-lost-isles
+          token: ${{ secrets.MISTBOUND_READ_TOKEN }}
           path: source
           persist-credentials: false
           fetch-depth: 1
