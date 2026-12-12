@@ -1,0 +1,138 @@
+name: Unreal Project Source Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: "Select one private game repository to audit"
+        required: true
+        type: choice
+        options:
+          - shiguang
+          - jiuxiao
+          - mistbound
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-source-audit-${{ inputs.game }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read-only source audit (${{ inputs.game }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET_REPO: ${{ inputs.game == 'shiguang' && 'Fishbone67/shiguang-home' || inputs.game == 'jiuxiao' && 'Fishbone67/jiuxiao' || 'Fishbone67/mistbound-lost-isles' }}
+      TARGET_TOKEN: ${{ inputs.game == 'shiguang' && secrets.SHIGUANG_READ_TOKEN || inputs.game == 'jiuxiao' && secrets.JIUXIAO_READ_TOKEN || secrets.MISTBOUND_READ_TOKEN }}
+      REPORT_FILE: unreal-source-audit-${{ inputs.game }}.md
+
+    steps:
+      - name: Validate selected repository token
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${TARGET_TOKEN}" ]; then
+            echo "::error::The selected repository read token is missing."
+            exit 2
+          fi
+          echo "Selected repository: ${TARGET_REPO}"
+          echo "Token presence: confirmed (value not displayed)"
+
+      - name: Checkout selected private game repository (read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TARGET_REPO }}
+          token: ${{ env.TARGET_TOKEN }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Inspect Unreal project structure
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd source
+          REPORT="../${REPORT_FILE}"
+          {
+            echo "# Unreal Project Source Audit"
+            echo
+            echo "- Repository: ${TARGET_REPO}"
+            echo "- Commit: $(git rev-parse HEAD)"
+            echo "- Audited at (UTC): $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "- Mode: read-only source inspection; no Unreal build attempted"
+            echo
+            echo "## Project descriptor"
+          } > "$REPORT"
+
+          PROJECT_FILE="$(find . -maxdepth 1 -type f -name '*.uproject' -print -quit)"
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "- FAIL: No root-level .uproject file found." >> "$REPORT"
+            exit 1
+          fi
+          echo "- PASS: Found `$PROJECT_FILE`." >> "$REPORT"
+
+          python3 - "$PROJECT_FILE" >> "$REPORT" <<'PY'
+          import json, sys
+          p = sys.argv[1]
+          with open(p, encoding="utf-8") as f:
+              data = json.load(f)
+          print(f"- EngineAssociation: `{data.get('EngineAssociation', 'not specified')}`")
+          print(f"- Project modules: {', '.join(m.get('Name', '?') for m in data.get('Modules', [])) or 'none declared'}")
+          print(f"- Enabled plugins declared: {sum(1 for x in data.get('Plugins', []) if x.get('Enabled'))}")
+          PY
+
+          echo >> "$REPORT"
+          echo "## Repository layout" >> "$REPORT"
+          for dir in Config Content Source Plugins; do
+            if [ -d "$dir" ]; then
+              echo "- Present: `$dir/`" >> "$REPORT"
+            else
+              echo "- Missing: `$dir/`" >> "$REPORT"
+            fi
+          done
+
+          echo >> "$REPORT"
+          echo "## Asset and source counts" >> "$REPORT"
+          if [ -d Content ]; then
+            ASSET_COUNT="$(find Content -type f \( -iname '*.uasset' -o -iname '*.umap' \) | wc -l | tr -d ' ')"
+            MAP_COUNT="$(find Content -type f -iname '*.umap' | wc -l | tr -d ' ')"
+          else
+            ASSET_COUNT=0
+            MAP_COUNT=0
+          fi
+          CPP_COUNT="$(find Source -type f \( -iname '*.cpp' -o -iname '*.h' \) 2>/dev/null | wc -l | tr -d ' ')"
+          echo "- Unreal asset files (.uasset/.umap): $ASSET_COUNT" >> "$REPORT"
+          echo "- Map files (.umap): $MAP_COUNT" >> "$REPORT"
+          echo "- C++ source/header files: $CPP_COUNT" >> "$REPORT"
+          if [ ! -d Content ] || [ "$ASSET_COUNT" -eq 0 ]; then
+            echo "- WARNING: No tracked Unreal content assets were found in the checked-out workspace. Confirm whether assets are stored externally or omitted." >> "$REPORT"
+          fi
+
+          echo >> "$REPORT"
+          echo "## Existing project automation" >> "$REPORT"
+          for dir in .github/workflows Tests tools Scripts; do
+            if [ -d "$dir" ]; then
+              echo "- Present: `$dir/`" >> "$REPORT"
+              find "$dir" -maxdepth 2 -type f | sort | sed 's#^#  - #' >> "$REPORT"
+            fi
+          done
+
+          echo >> "$REPORT"
+          echo "## Result and limitations" >> "$REPORT"
+          echo "- PASS: Repository checkout and source inspection completed."
+          echo "- NOT TESTED: Unreal Editor launch, Blueprint compilation, asset loading, shader compilation, Cook, packaging, and gameplay."
+          echo "- No files in the game repository were modified."
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          cat "$REPORT"
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unreal-source-audit-${{ inputs.game }}
+          path: ${{ env.REPORT_FILE }}
+          if-no-files-found: warn
+          retention-days: 7
