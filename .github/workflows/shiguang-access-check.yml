@@ -12,25 +12,82 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify Shiguang token can read private repository
+    name: Diagnose Shiguang private repository access
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Test read-only Git access without downloading source
+      - name: Diagnose token and read-only repository access
         shell: bash
         env:
           SHIGUANG_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
         run: |
           set -euo pipefail
+
           if [ -z "${SHIGUANG_TOKEN}" ]; then
-            echo "::error::SHIGUANG_READ_TOKEN is missing or unavailable to this workflow."
+            echo "::error::SECRET_MISSING: SHIGUANG_READ_TOKEN is empty or unavailable to this workflow."
             exit 2
           fi
-          AUTH="$(printf 'x-access-token:%s' "$SHIGUANG_TOKEN" | base64 -w0)"
-          if git -c http.extraheader="AUTHORIZATION: basic $AUTH" ls-remote https://github.com/Fishbone67/shiguang-home.git HEAD >/dev/null 2>&1; then
-            echo "PASS: SHIGUANG_READ_TOKEN can read Fishbone67/shiguang-home."
-          else
-            echo "::error::Token was supplied but private repository read failed. Check token expiry, selected repository, and Contents: Read-only permission."
-            exit 1
-          fi
-          unset AUTH SHIGUANG_TOKEN
+
+          API="https://api.github.com/repos/Fishbone67/shiguang-home"
+          TMP="$(mktemp)"
+          trap 'rm -f "$TMP"; unset SHIGUANG_TOKEN' EXIT
+
+          repo_status="$(curl -sS -o "$TMP" -w '%{http_code}' \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Authorization: Bearer ${SHIGUANG_TOKEN}" \
+            "$API" || true)"
+
+          case "$repo_status" in
+            200)
+              branch="$(jq -r '.default_branch // empty' "$TMP")"
+              if [ -z "$branch" ]; then
+                echo "::error::REPO_VISIBLE_BUT_NO_DEFAULT_BRANCH: Token can see the repository, but no default branch was reported."
+                exit 1
+              fi
+              ;;
+            401)
+              echo "::error::HTTP_401: GitHub rejected the token. Check whether it is revoked, expired, or malformed."
+              exit 1
+              ;;
+            403)
+              echo "::error::HTTP_403: GitHub authenticated the request but denied access. Check fine-grained token approval, resource owner, and repository permissions."
+              exit 1
+              ;;
+            404)
+              echo "::error::HTTP_404: Repository is not visible to this token. Check Resource owner and selected repository."
+              exit 1
+              ;;
+            *)
+              echo "::error::REPO_CHECK_HTTP_${repo_status}: GitHub API could not confirm repository access. Check GitHub availability or network restrictions."
+              exit 1
+              ;;
+          esac
+
+          contents_status="$(curl -sS -o "$TMP" -w '%{http_code}' \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Authorization: Bearer ${SHIGUANG_TOKEN}" \
+            "${API}/contents?ref=${branch}" || true)"
+
+          case "$contents_status" in
+            200)
+              echo "PASS: Token can read Fishbone67/shiguang-home contents (default branch: ${branch})."
+              ;;
+            401)
+              echo "::error::CONTENTS_HTTP_401: Token was rejected while checking repository contents."
+              exit 1
+              ;;
+            403)
+              echo "::error::CONTENTS_HTTP_403: Repository is visible, but contents access is forbidden. Check Contents: Read-only and any approval requirements."
+              exit 1
+              ;;
+            404)
+              echo "::error::CONTENTS_HTTP_404: Repository is visible, but its default-branch contents endpoint returned 404. Check whether the repository is empty or the default branch has no commit."
+              exit 1
+              ;;
+            *)
+              echo "::error::CONTENTS_HTTP_${contents_status}: Could not confirm contents access."
+              exit 1
+              ;;
+          esac
