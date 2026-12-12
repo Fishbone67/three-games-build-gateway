@@ -1,0 +1,43 @@
+name: Public Runner Resource Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-runner-resource-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Inspect hosted runner capacity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report runner identity and resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== Runner image ==="
+          echo "ImageOS=${ImageOS:-unknown}"
+          echo "ImageVersion=${ImageVersion:-unknown}"
+          echo "=== OS ==="
+          uname -a
+          echo "=== CPU ==="
+          nproc
+          lscpu | sed -n '1,24p'
+          echo "=== Memory ==="
+          free -h
+          grep -E 'MemTotal|MemAvailable|SwapTotal|SwapFree' /proc/meminfo
+          echo "=== Filesystems ==="
+          df -hT
+          echo "=== Block devices ==="
+          lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS || true
+          echo "=== Workspace ==="
+          printf 'GITHUB_WORKSPACE=%s\n' "${GITHUB_WORKSPACE:-unknown}"
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then
+            df -hT "$GITHUB_WORKSPACE"
+          fi
+          echo "=== Probe complete: no checkout, no secrets, no private repository access ==="
