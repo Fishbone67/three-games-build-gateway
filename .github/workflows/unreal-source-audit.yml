@@ -26,7 +26,6 @@ jobs:
     timeout-minutes: 10
     env:
       TARGET_REPO: ${{ inputs.game == 'shiguang' && 'Fishbone67/shiguang-home' || inputs.game == 'jiuxiao' && 'Fishbone67/jiuxiao' || 'Fishbone67/mistbound-lost-isles' }}
-      TARGET_TOKEN: ${{ inputs.game == 'shiguang' && secrets.SHIGUANG_READ_TOKEN || inputs.game == 'jiuxiao' && secrets.JIUXIAO_READ_TOKEN || secrets.MISTBOUND_READ_TOKEN }}
       REPORT_FILE: unreal-source-audit-${{ inputs.game }}.md
 
     steps:
