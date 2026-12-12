@@ -1,0 +1,39 @@
+name: Validate GitHub Actions workflows
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout gateway repository
+        uses: actions/checkout@v4
+
+      - name: Parse workflow YAML files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").sort.each { |file| YAML.parse_file(file); puts "YAML syntax OK: #{file}" }'
+
+      - name: Verify source-audit workflow safety settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=".github/workflows/unreal-source-audit.yml"
+          test -f "$file"
+          grep -q 'workflow_dispatch:' "$file"
+          grep -q 'contents: read' "$file"
+          grep -q 'persist-credentials: false' "$file"
+          grep -q 'SHIGUANG_READ_TOKEN' "$file"
+          grep -q 'JIUXIAO_READ_TOKEN' "$file"
+          grep -q 'MISTBOUND_READ_TOKEN' "$file"
+          ! grep -Eq 'schedule:|contents: write|pull-requests: write' "$file"
+          echo "Read-only/manual-trigger safety checks passed."
