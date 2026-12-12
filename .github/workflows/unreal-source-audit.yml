@@ -72,25 +72,17 @@ jobs:
             echo "- FAIL: No root-level .uproject file found." >> "$REPORT"
             exit 1
           fi
-          echo "- PASS: Found `$PROJECT_FILE`." >> "$REPORT"
+          echo "- PASS: Found project descriptor: $PROJECT_FILE" >> "$REPORT"
 
-          python3 - "$PROJECT_FILE" >> "$REPORT" <<'PY'
-          import json, sys
-          p = sys.argv[1]
-          with open(p, encoding="utf-8") as f:
-              data = json.load(f)
-          print(f"- EngineAssociation: `{data.get('EngineAssociation', 'not specified')}`")
-          print(f"- Project modules: {', '.join(m.get('Name', '?') for m in data.get('Modules', [])) or 'none declared'}")
-          print(f"- Enabled plugins declared: {sum(1 for x in data.get('Plugins', []) if x.get('Enabled'))}")
-          PY
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print("- EngineAssociation: " + str(d.get("EngineAssociation", "not specified"))); print("- Project modules: " + (", ".join(m.get("Name", "?") for m in d.get("Modules", [])) or "none declared")); print("- Enabled plugins declared: " + str(sum(1 for p in d.get("Plugins", []) if p.get("Enabled"))))' "$PROJECT_FILE" >> "$REPORT"
 
           echo >> "$REPORT"
           echo "## Repository layout" >> "$REPORT"
           for dir in Config Content Source Plugins; do
             if [ -d "$dir" ]; then
-              echo "- Present: `$dir/`" >> "$REPORT"
+              echo "- Present: $dir/" >> "$REPORT"
             else
-              echo "- Missing: `$dir/`" >> "$REPORT"
+              echo "- Missing: $dir/" >> "$REPORT"
             fi
           done
 
@@ -115,16 +107,16 @@ jobs:
           echo "## Existing project automation" >> "$REPORT"
           for dir in .github/workflows Tests tools Scripts; do
             if [ -d "$dir" ]; then
-              echo "- Present: `$dir/`" >> "$REPORT"
+              echo "- Present: $dir/" >> "$REPORT"
               find "$dir" -maxdepth 2 -type f | sort | sed 's#^#  - #' >> "$REPORT"
             fi
           done
 
           echo >> "$REPORT"
           echo "## Result and limitations" >> "$REPORT"
-          echo "- PASS: Repository checkout and source inspection completed."
-          echo "- NOT TESTED: Unreal Editor launch, Blueprint compilation, asset loading, shader compilation, Cook, packaging, and gameplay."
-          echo "- No files in the game repository were modified."
+          echo "- PASS: Repository checkout and source inspection completed." >> "$REPORT"
+          echo "- NOT TESTED: Unreal Editor launch, Blueprint compilation, asset loading, shader compilation, Cook, packaging, and gameplay." >> "$REPORT"
+          echo "- No files in the game repository were modified." >> "$REPORT"
           cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
           cat "$REPORT"
 
