@@ -31,7 +31,7 @@ jobs:
 
       - name: Download and extract lean engine
         env:
-          GH_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
         run: |
           command -v zstd >/dev/null 2>&1 || sudo apt-get install -y -qq zstd
           mkdir -p "$HOME/leanparts"
@@ -59,7 +59,7 @@ jobs:
         run: |
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
           DATE=$(date -u +%Y-%m-%d)
-          DEST="PRIVATE_BUILDS/SHIGUANG/${DATE}/run-${{ github.run_number }}-exit${EXIT}.log"
+          DEST="PRIVATE_BUILDS/MISTBOUND/${DATE}/run-${{ github.run_number }}-exit${EXIT}.log"
           B64=$(base64 -w0 build.log)
           SHA=$(gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" -q .sha 2>/dev/null || true)
           ARGS=(-X PUT -H "Accept: application/vnd.github+json" -f message="build log run ${{ github.run_number }}" -f content="$B64" -f branch=main)
