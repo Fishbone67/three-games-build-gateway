@@ -1,0 +1,71 @@
+name: Header Probe 3 - level save/load and material APIs in UE5.9
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: header-probe3
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghc /opt/hostedtoolcache /usr/share/dotnet /opt/google/chrome /usr/local/share/boost /etc/mysql /etc/php /usr/share/swift /usr/lib/jvm /usr/local/lib/node_modules /opt/microsoft /opt/az /opt/pip3 /opt/vscli /usr/local/share/powershell /usr/local/aws-cli /usr/local/tools /usr/share/miniconda /usr/local/share/chromedriver /home/runner/.cache 2>/dev/null || true
+          sudo docker image prune -af > /dev/null 2>&1 || true
+          df -h / | tail -1
+
+      - name: Download and extract lean engine
+        env:
+          GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+        run: |
+          command -v zstd >/dev/null 2>&1 || sudo apt-get install -y -qq zstd
+          mkdir -p "$HOME/leanparts"
+          gh release download engine-relay -R Fishbone67/shiguang-home -p "engine-lean.tar.zst.part-*" -D "$HOME/leanparts"
+          cat "$HOME"/leanparts/engine-lean.tar.zst.part-* | tar --zstd -xf - -C "$HOME"
+          rm -rf "$HOME/leanparts"
+
+      - name: Probe level and material APIs
+        run: |
+          E="$HOME/UE5/Engine/Source"
+          echo "=== EditorFileUtils.h ==="
+          EFU=$(find "$E" -name "EditorFileUtils.h" | head -1); echo "PATH: $EFU"
+          [ -n "$EFU" ] && grep -n "static.*NewLevel\|static.*SaveLevel\|static.*LoadLevel\|static.*SaveMap\|static.*LoadMap" "$EFU" | head -12
+          echo "=== UnrealEd Subsystems ==="
+          ls "$E/Editor/UnrealEd/Public/Subsystems/" 2>/dev/null | head -20
+          for F in "$E/Editor/UnrealEd/Public/Subsystems/"*.h; do
+            grep -l "NewLevel\|SaveLevel\|LoadLevel\|SaveMap\|LoadMap" "$F" 2>/dev/null
+          done | head -5
+          echo "=== grep NewBlankLevel anywhere in UnrealEd ==="
+          grep -rn "NewBlankLevel" "$E/Editor/UnrealEd/Public/" 2>/dev/null | head -5
+          echo "=== EditorAssetSubsystem API ==="
+          EAS="$E/Editor/UnrealEd/Public/Subsystems/EditorAssetSubsystem.h"
+          [ -f "$EAS" ] && grep -n "LoadAsset\|SaveAsset\|SaveLoadedAsset" "$EAS" | head -8
+          echo "=== MaterialEditingLibrary full ==="
+          MED="$E/Editor/MaterialEditor/Public/MaterialEditingLibrary.h"
+          ls -la "$MED" 2>/dev/null
+          grep -n "CreateMaterial\b\|SetMaterialBlendMode\|SetMaterialShadingModel\|SetMaterialProperty" "$MED" 2>/dev/null | head -12
+          echo "=== UMaterial SetBlendMode/SetShadingModel ==="
+          MH=$(find "$E/Runtime/Engine" -name "Material.h" -path "*Materials*" | head -1); echo "PATH: $MH"
+          [ -n "$MH" ] && grep -n "SetBlendMode\|SetShadingModel\|BlendState\|ShadingModel " "$MH" | head -12
+          echo "=== SkyAtmosphere anywhere ==="
+          find "$E" -iname "*SkyAtmosphere*" | head -5
+          echo "=== UWorld::CreateWorld ==="
+          grep -n "static.*CreateWorld\|CreateWorld(" "$E/Runtime/Engine/Classes/Engine/World.h" | head -5
+          echo "=== UPackage::SavePackage ==="
+          grep -n "static bool SavePackage\|bool SavePackage(" "$E/Runtime/CoreUObject/Public/UObject/Package.h" | head -5
+          grep -n "struct FSavePackageArgs" -A10 "$E/Runtime/CoreUObject/Public/UObject/SavePackage.h" 2>/dev/null | head -15
+          echo "=== SetActorLabel ==="
+          grep -n "SetActorLabel" "$E/Runtime/Engine/Classes/GameFramework/Actor.h" | head -3
+          echo "=== Fog SetFogDensity ==="
+          grep -n "SetFogDensity" "$E/Runtime/Engine/Classes/Engine/ExponentialHeightFog.h" | head -3
+          echo "=== LoadPackage ==="
+          grep -n "UPackage\* LoadPackage" "$E/Runtime/CoreUObject/Public/UObject/UObjectGlobals.h" | head -4
+          echo "=== UGameMapsSettings default game mode check ==="
+          grep -rn "GlobalDefaultGameMode" "$E/Runtime/Engine/Classes/Engine/GameMapsSettings.h" 2>/dev/null | head -3
