@@ -21,6 +21,8 @@ jobs:
           sudo docker image prune -af > /dev/null 2>&1 || true
           df -h / | tail -1
 
+      - uses: actions/checkout@v4
+
       - name: Checkout private project
         uses: actions/checkout@v4
         with:
@@ -64,6 +66,7 @@ jobs:
           GH_TOKEN: ${{ secrets.VAULT_WRITE_TOKEN }}
         run: |
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
+          [ -f build.log ] || echo "build step skipped, see earlier failure" > build.log
           DATE=$(date -u +%Y-%m-%d)
           DEST="PRIVATE_BUILDS/JIUXIAO/${DATE}/run-${{ github.run_number }}-exit${EXIT}.log"
           B64=$(base64 -w0 build.log)
