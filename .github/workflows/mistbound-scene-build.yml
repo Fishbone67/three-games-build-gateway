@@ -1,0 +1,188 @@
+name: Mistbound Scene - StartingIsle generation and layered tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mistbound-scene
+  cancel-in-progress: false
+
+jobs:
+  scene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghc /opt/hostedtoolcache /usr/share/dotnet /opt/google/chrome /usr/local/share/boost /etc/mysql /etc/php /usr/share/swift /usr/lib/jvm /usr/local/lib/node_modules /opt/microsoft /opt/az /opt/pip3 /opt/vscli /usr/local/share/powershell /usr/local/aws-cli /usr/local/tools /usr/share/miniconda /usr/local/share/chromedriver /home/runner/.cache 2>/dev/null || true
+          sudo docker image prune -af > /dev/null 2>&1 || true
+          df -h / | tail -1
+
+      - name: Checkout private project
+        uses: actions/checkout@v4
+        with:
+          repository: Fishbone67/mistbound-lost-isles
+          ref: main
+          token: ${{ secrets.MISTBOUND_READ_TOKEN }}
+          path: project
+
+      - name: Download and extract lean engine
+        env:
+          GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+        run: |
+          command -v zstd >/dev/null 2>&1 || sudo apt-get install -y -qq zstd
+          mkdir -p "$HOME/leanparts"
+          gh release download engine-relay -R Fishbone67/shiguang-home -p "engine-lean.tar.zst.part-*" -D "$HOME/leanparts"
+          cat "$HOME"/leanparts/engine-lean.tar.zst.part-* | tar --zstd -xf - -C "$HOME"
+          rm -rf "$HOME/leanparts"
+          test -f "$HOME/UE5/Engine/Build/BatchFiles/Linux/Build.sh" || { echo "::error::ENGINE_EXTRACT_FAILED"; exit 1; }
+          df -h / | tail -1
+
+      - name: Ensure ICU data (engine -> official prebuilt release)
+        run: |
+          UE_ROOT="$HOME/UE5"
+          ICU_DAT=$(find "$UE_ROOT" -iname "icudt*.dat" 2>/dev/null | head -1)
+          if [ -z "$ICU_DAT" ]; then
+            mkdir -p "$UE_ROOT/Engine/Content/Internationalization"
+            # Official ICU prebuilt binary data (little endian), version matches engine libicuuc.so.78
+            for VER in "78.2" "78.3" "78.1"; do
+              URL="https://github.com/unicode-org/icu/releases/download/release-${VER}/icu4c-${VER}-data-bin-l.zip"
+              echo "trying $URL"
+              if curl -sfL -o /tmp/icu-data.zip "$URL"; then
+                mkdir -p /tmp/icu-data && unzip -q -o /tmp/icu-data.zip -d /tmp/icu-data
+                DAT=$(find /tmp/icu-data -iname "icudt78*.dat" | head -1)
+                if [ -n "$DAT" ]; then
+                  cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
+                  ICU_DAT="$UE_ROOT/Engine/Content/Internationalization/$(basename "$DAT")"
+                  break
+                fi
+              fi
+            done
+          fi
+          [ -n "$ICU_DAT" ] || { echo "::error::BLOCKED_ICU_DATA - no icudt78*.dat obtainable"; exit 1; }
+          echo "ICU data ready: $ICU_DAT"
+          echo "ICU_DAT=$ICU_DAT" >> "$GITHUB_ENV"
+
+      - name: Layer 1 - C++ compile (Editor target)
+        id: build
+        run: |
+          UE_ROOT="$HOME/UE5"
+          chmod +x "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh"
+          set +e
+          "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" MistboundLostIslesEditor Linux Development -project="$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -WaitMutex > build.log 2>&1
+          EXIT=$?
+          set -e
+          echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "captured_build_exit=$EXIT"
+          tail -20 build.log || true
+          [ "$EXIT" = "0" ] || { echo "::error::BUILD_FAILED_EXIT_${EXIT}"; exit 1; }
+
+      - name: Layer 2 - Editor commandlet start + map generation
+        id: gen
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR_BIN="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          chmod +x "$EDITOR_BIN"
+          ICU_ARGS="-ICUDataDirectory=$(dirname "$ICU_DAT")"
+          set +e
+          "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" $ICU_ARGS -run=GenerateStartingIsle -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > gen.log 2>&1
+          EXIT=$?
+          set -e
+          echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "captured_gen_exit=$EXIT"
+          grep -E "GEN_STEP|GEN_SAVED_ASSET|GENERATION_|Fatal|appError|Error:" gen.log | tail -30 || true
+          [ "$EXIT" = "0" ] || { echo "::error::MAP_GEN_FAILED_EXIT_${EXIT}"; exit 1; }
+          test -f project/Content/Maps/StartingIsle.umap || { echo "::error::MAP_FILE_NOT_FOUND"; exit 1; }
+          ls -la project/Content/Maps/ project/Environment/ project/Content/Environment/ 2>/dev/null || true
+
+      - name: Layer 3 - Map load verification (fresh process)
+        id: verify
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR_BIN="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          ICU_ARGS="-ICUDataDirectory=$(dirname "$ICU_DAT")"
+          set +e
+          "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" $ICU_ARGS -run=VerifyStartingIsle -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > verify.log 2>&1
+          EXIT=$?
+          set -e
+          echo "verify_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "captured_verify_exit=$EXIT"
+          grep -E "VERIFY_|VERIFICATION_|Fatal|appError" verify.log | tail -25 || true
+          [ "$EXIT" = "0" ] || { echo "::error::MAP_VERIFY_FAILED_EXIT_${EXIT}"; exit 1; }
+
+      - name: Layer 6 - Cook (Linux)
+        id: cook
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR_BIN="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          ICU_ARGS="-ICUDataDirectory=$(dirname "$ICU_DAT")"
+          set +e
+          "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" $ICU_ARGS -run=cook -targetplatform=Linux -map=/Game/Maps/StartingIsle -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > cook.log 2>&1
+          EXIT=$?
+          set -e
+          echo "cook_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "captured_cook_exit=$EXIT"
+          grep -iE "cook (complete|finished|error)|CookResults|Fatal" cook.log | tail -15 || true
+          ls project/Saved/Cooked/Linux/MistboundLostIsles/Content/Maps/ 2>/dev/null || echo "no cooked maps dir"
+          [ "$EXIT" = "0" ] || { echo "::error::COOK_FAILED_EXIT_${EXIT}"; exit 1; }
+
+      - name: Layer 7 - Package (UAT BuildCookRun)
+        id: package
+        continue-on-error: true
+        run: |
+          UE_ROOT="$HOME/UE5"
+          ICU_ARGS="-ICUDataDirectory=$(dirname "$ICU_DAT")"
+          set +e
+          "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -noP4 -platform=Linux -clientconfig=Development -build -cook -stage -pak -package -archive -archivedirectory="$GITHUB_WORKSPACE/project/dist" -unattended -nosplash > package.log 2>&1
+          EXIT=$?
+          set -e
+          echo "package_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "captured_package_exit=$EXIT"
+          tail -25 package.log || true
+          [ "$EXIT" = "0" ] || { echo "::warning::PACKAGE_FAILED_EXIT_${EXIT} (recorded, not fatal for this run)"; }
+
+      - name: Record layer results
+        run: |
+          {
+            echo "LAYER_RESULTS"
+            echo "1_cpp_compile=${{ steps.build.outputs.exit_code }}"
+            echo "2_editor_cmdlet_start=${{ steps.gen.outputs.gen_exit }}"
+            echo "3_map_load=${{ steps.verify.outputs.verify_exit }}"
+            echo "4_pie=NOT_RUN (no GPU on runner; Kaggle scheduled)"
+            echo "5_gpu_vulkan=NOT_RUN (no GPU on runner; Kaggle scheduled)"
+            echo "6_cook=${{ steps.cook.outputs.cook_exit }}"
+            echo "7_package=${{ steps.package.outputs.package_exit }}"
+          } | tee layer_results.txt
+
+      - name: Upload scene artifacts and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mistbound-scene-evidence
+          path: |
+            project/Content/
+            build.log
+            gen.log
+            verify.log
+            cook.log
+            package.log
+            layer_results.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Store private log in vault
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.VAULT_WRITE_TOKEN }}
+        run: |
+          DATE=$(date -u +%Y-%m-%d)
+          DEST="PRIVATE_BUILDS/MISTBOUND/${DATE}/scene-run-${{ github.run_number }}.log"
+          B64=$(base64 -w0 layer_results.txt)
+          SHA=$(gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" -q .sha 2>/dev/null || true)
+          ARGS=(-X PUT -H "Accept: application/vnd.github+json" -f message="scene gen log run ${{ github.run_number }}" -f content="$B64" -f branch=main)
+          [ -n "$SHA" ] && ARGS+=(-f sha="$SHA")
+          gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" "${ARGS[@]}" -q .content.sha > /dev/null \
+            && echo "vault_store=ok" || { echo "vault_store=failed"; exit 1; }
