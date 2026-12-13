@@ -55,17 +55,57 @@ jobs:
               [ -d "$UE_ROOT/$d" ] && echo "ENGINE_DIR_PRESENT $d" || echo "ENGINE_DIR_MISSING $d"
             done
             find "$UE_ROOT/Engine/Plugins" -maxdepth 2 -iname "*PythonScript*" 2>/dev/null || true
+            ICU_DAT=$(find "$UE_ROOT" -iname "icudt*.dat" 2>/dev/null | head -1)
+            [ -n "$ICU_DAT" ] && echo "ICU_DATA_FOUND $ICU_DAT" || echo "ICU_DATA_MISSING"
+            find "$UE_ROOT/Engine/Binaries/ThirdParty" -iname "libicuuc*" 2>/dev/null | head -5 || true
           } | tee probe.txt
           if ! grep -q EDITOR_BINARY_PRESENT probe.txt; then
             echo "::error::BLOCKED_NO_EDITOR_BINARY - lean engine has no editor commandlet binary; map generation impossible on this runner"
             exit 1
           fi
+          ICU_DAT=$(grep -m1 "^ICU_DATA_FOUND" probe.txt | cut -d' ' -f2 || true)
+          { [ -n "$ICU_DAT" ] && echo "ICU_DAT=$ICU_DAT" || echo "ICU_DAT="; } >> "$GITHUB_ENV"
 
       - name: Enable PythonScriptPlugin in project config
         run: |
           CFG=project/Config/DefaultEngine.ini
           grep -q "PythonScriptPlugin" "$CFG" || printf '\n[Plugins]\n+EnablePlugins=PythonScriptPlugin\n' >> "$CFG"
           tail -5 "$CFG"
+
+      - name: Ensure ICU data present
+        run: |
+          UE_ROOT="$HOME/UE5"
+          if [ -n "$ICU_DAT" ]; then
+            echo "ICU data already present at $ICU_DAT"
+            exit 0
+          fi
+          ICU_LIB=$(find "$UE_ROOT/Engine/Binaries/ThirdParty" -iname "libicuuc.so.*" 2>/dev/null | head -1)
+          echo "ICU lib: $ICU_LIB"
+          if [ -z "$ICU_LIB" ]; then
+            ICU_LIB=$(find "$UE_ROOT" -iname "libicuuc*" 2>/dev/null | head -1)
+            echo "ICU lib fallback: $ICU_LIB"
+          fi
+          if [ -z "$ICU_LIB" ]; then
+            echo "::error::BLOCKED_NO_ICU_LIB - cannot determine ICU version"
+            exit 1
+          fi
+          ICU_VER=$(basename "$ICU_LIB" | sed -E 's/.*so\.([0-9]+).*/\1/')
+          echo "ICU version: $ICU_VER"
+          mkdir -p "$UE_ROOT/Engine/Content/Internationalization"
+          DL_URL=""
+          for TAG in "release-$ICU_VER-1" "release-$ICU_VER-2" "release-$ICU_VER"; do
+            CAND="https://github.com/unicode-org/icu/releases/download/$TAG/icu4c-${ICU_VER}_1-src.tgz"
+            if [ "$TAG" = "release-$ICU_VER" ]; then CAND="https://github.com/unicode-org/icu/releases/download/$TAG/icu4c-${ICU_VER}-src.tgz"; fi
+            if curl -sfL -o /tmp/icu-src.tgz "$CAND"; then DL_URL="$CAND"; break; fi
+          done
+          [ -n "$DL_URL" ] || { echo "::error::BLOCKED_ICU_DOWNLOAD - no matching icu4c source for version $ICU_VER"; exit 1; }
+          echo "downloaded $DL_URL"
+          mkdir -p /tmp/icu-src && tar -xzf /tmp/icu-src.tgz -C /tmp/icu-src
+          DAT=$(find /tmp/icu-src -iname "icudt${ICU_VER}l.dat" | head -1)
+          [ -n "$DAT" ] || DAT=$(find /tmp/icu-src -iname "icudt*.dat" | head -1)
+          [ -n "$DAT" ] || { echo "::error::BLOCKED_ICU_DAT_NOT_IN_SRC"; exit 1; }
+          cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
+          ls -la "$UE_ROOT/Engine/Content/Internationalization/"
 
       - name: Generate ForestLake map (UE Python commandlet)
         id: gen
@@ -76,8 +116,10 @@ jobs:
           echo "aW1wb3J0IHVucmVhbCwgcmFuZG9tCgpyYW5kb20uc2VlZCg0MikKTEVTID0gdW5yZWFsLmdldF9lZGl0b3Jfc3Vic3lzdGVtKHVucmVhbC5MZXZlbEVkaXRvclN1YnN5c3RlbSkKQUNUID0gdW5yZWFsLmdldF9lZGl0b3Jfc3Vic3lzdGVtKHVucmVhbC5FZGl0b3JBY3RvclN1YnN5c3RlbSkKCm1hcF9wYXRoID0gJy9HYW1lL01hcHMvRm9yZXN0TGFrZScKTEVTLm5ld19sZXZlbChtYXBfcGF0aCkKCmN1YmUgPSB1bnJlYWwubG9hZF9hc3NldCgnL0VuZ2luZS9CYXNpY1NoYXBlcy9DdWJlJykKcGxhbmUgPSB1bnJlYWwubG9hZF9hc3NldCgnL0VuZ2luZS9CYXNpY1NoYXBlcy9QbGFuZScpCmN5bCA9IHVucmVhbC5sb2FkX2Fzc2V0KCcvRW5naW5lL0Jhc2ljU2hhcGVzL0N5bGluZGVyJykKY29uZSA9IHVucmVhbC5sb2FkX2Fzc2V0KCcvRW5naW5lL0Jhc2ljU2hhcGVzL0NvbmUnKQptaXNzaW5nID0gW24gZm9yIG4sIG8gaW4gWygnQ3ViZScsIGN1YmUpLCAoJ1BsYW5lJywgcGxhbmUpLCAoJ0N5bGluZGVyJywgY3lsKSwgKCdDb25lJywgY29uZSldIGlmIG5vdCBvXQppZiBtaXNzaW5nOgogICAgcmFpc2UgUnVudGltZUVycm9yKCdNSVNTSU5HX0JBU0lDX1NIQVBFUyAlcycgJSBtaXNzaW5nKQoKIyBncm91bmQgMjAwbSB4IDIwMG0sIHRvcCBzdXJmYWNlIGF0IHo9MApncm91bmQgPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9vYmplY3QoY3ViZSwgdW5yZWFsLlZlY3RvcigwLCAwLCAtMjAwKSkKZ3JvdW5kLnNldF9hY3Rvcl9zY2FsZTNkKHVucmVhbC5WZWN0b3IoMjAwLCAyMDAsIDIpKQpncm91bmQuc2V0X2FjdG9yX2xhYmVsKCdTTV9Hcm91bmQnKQoKIyB0cmFuc2x1Y2VudCBsYWtlIHdhdGVyIHBsYW5lIDQwbSB4IDQwbSwgNWNtIGFib3ZlIGdyb3VuZApBVCA9IHVucmVhbC5Bc3NldFRvb2xzSGVscGVycy5nZXRfYXNzZXRfdG9vbHMoKQptYXQgPSBBVC5jcmVhdGVfYXNzZXQoJ01fTGFrZVdhdGVyJywgJy9HYW1lL01hdGVyaWFscycsIHVucmVhbC5NYXRlcmlhbCwgdW5yZWFsLk1hdGVyaWFsRmFjdG9yeU5ldygpKQpNRSA9IHVucmVhbC5NYXRlcmlhbEVkaXRpbmdMaWJyYXJ5Cm5vZGUgPSBNRS5jcmVhdGVfbWF0ZXJpYWxfZXhwcmVzc2lvbihtYXQsIHVucmVhbC5NYXRlcmlhbEV4cHJlc3Npb25Db25zdGFudDNWZWN0b3IsIC0zMDAsIDApCm5vZGUuY29uc3RhbnQgPSB1bnJlYWwuTGluZWFyQ29sb3IoMC4wOCwgMC4zNSwgMC41NSwgMC43KQpNRS5jb25uZWN0X21hdGVyaWFsX3Byb3BlcnR5KG5vZGUsICcnLCB1bnJlYWwuTWF0ZXJpYWxQcm9wZXJ0eS5NUF9CQVNFX0NPTE9SKQptYXQuc2V0X2JsZW5kX21vZGUodW5yZWFsLkJsZW5kTW9kZS5CTEVORF9UUkFOU0xVQ0VOVCkKTUUuc2V0X21hdGVyaWFsX3Byb3BlcnR5KG1hdCwgdW5yZWFsLk1hdGVyaWFsUHJvcGVydHkuTVBfU0hBRElOR19NT0RFTCwgdW5yZWFsLlNoYWRpbmdNb2RlbC5NU01fVU5MSVQpCnVucmVhbC5FZGl0b3JBc3NldExpYnJhcnkuc2F2ZV9sb2FkZWRfYXNzZXQobWF0KQoKd2F0ZXIgPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9vYmplY3QocGxhbmUsIHVucmVhbC5WZWN0b3IoMCwgMCwgNSkpCndhdGVyLnNldF9hY3Rvcl9zY2FsZTNkKHVucmVhbC5WZWN0b3IoNDAsIDQwLCAxKSkKd2F0ZXIuc2V0X2FjdG9yX2xhYmVsKCdTTV9MYWtlV2F0ZXInKQp3YXRlci5nZXRfZWRpdG9yX3Byb3BlcnR5KCdzdGF0aWNfbWVzaF9jb21wb25lbnQnKS5zZXRfbWF0ZXJpYWwoMCwgbWF0KQoKIyBwcm9jZWR1cmFsIHRyZWVzOiB0cnVuayBjeWxpbmRlciArIGNvbmUgY3Jvd24sIGF2b2lkIGxha2UgYXJlYQpjb3VudCA9IDAKZm9yIGkgaW4gcmFuZ2UoNDApOgogICAgd2hpbGUgVHJ1ZToKICAgICAgICB4ID0gcmFuZG9tLnVuaWZvcm0oLTkwLCA5MCkKICAgICAgICB5ID0gcmFuZG9tLnVuaWZvcm0oLTkwLCA5MCkKICAgICAgICBpZiBub3QgKGFicyh4KSA8IDI1IGFuZCBhYnMoeSkgPCAyNSk6CiAgICAgICAgICAgIGJyZWFrCiAgICB0ID0gQUNULnNwYXduX2FjdG9yX2Zyb21fb2JqZWN0KGN5bCwgdW5yZWFsLlZlY3Rvcih4LCB5LCAxNTApKQogICAgdC5zZXRfYWN0b3Jfc2NhbGUzZCh1bnJlYWwuVmVjdG9yKDAuNiwgMC42LCAzKSkKICAgIHQuc2V0X2FjdG9yX2xhYmVsKCdUcmVlX1RydW5rXyUwMmQnICUgaSkKICAgIGYgPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9vYmplY3QoY29uZSwgdW5yZWFsLlZlY3Rvcih4LCB5LCA2NTApKQogICAgZi5zZXRfYWN0b3Jfc2NhbGUzZCh1bnJlYWwuVmVjdG9yKDIuNSwgMi41LCA0KSkKICAgIGYuc2V0X2FjdG9yX2xhYmVsKCdUcmVlX0Nyb3duXyUwMmQnICUgaSkKICAgIGNvdW50ICs9IDEKdW5yZWFsLmxvZygnR0VORVJBVEVEX1RSRUVTICVkJyAlIGNvdW50KQoKIyBlbnZpcm9ubWVudApzdW4gPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9jbGFzcyh1bnJlYWwuRGlyZWN0aW9uYWxMaWdodCwgdW5yZWFsLlZlY3RvcigwLCAwLCA1MDApLCB1bnJlYWwuUm90YXRvcihwaXRjaD0tNTAsIHlhdz0zMCwgcm9sbD0wKSkKc3VuLnNldF9hY3Rvcl9sYWJlbCgnU3VuJykKc2t5bCA9IEFDVC5zcGF3bl9hY3Rvcl9mcm9tX2NsYXNzKHVucmVhbC5Ta3lMaWdodCwgdW5yZWFsLlZlY3RvcigwLCAwLCA0MDApKQpza3lsLnNldF9hY3Rvcl9sYWJlbCgnU2t5TGlnaHQnKQpBQ1Quc3Bhd25fYWN0b3JfZnJvbV9jbGFzcyh1bnJlYWwuRXhwb25lbnRpYWxIZWlnaHRGb2csIHVucmVhbC5WZWN0b3IoMCwgMCwgMCkpLnNldF9hY3Rvcl9sYWJlbCgnRm9nJykKQUNULnNwYXduX2FjdG9yX2Zyb21fY2xhc3ModW5yZWFsLlNreUF0bW9zcGhlcmUsIHVucmVhbC5WZWN0b3IoMCwgMCwgMCkpLnNldF9hY3Rvcl9sYWJlbCgnQXRtb3NwaGVyZScpCgojIHBsYXllciBzcGF3biBwb2ludApwcyA9IEFDVC5zcGF3bl9hY3Rvcl9mcm9tX2NsYXNzKHVucmVhbC5QbGF5ZXJTdGFydCwgdW5yZWFsLlZlY3RvcigxMCwgMTAsIDEyMCkpCnBzLnNldF9hY3Rvcl9sYWJlbCgnUGxheWVyU3RhcnQnKQoKdW5yZWFsLkVkaXRvckxvYWRpbmdBbmRTYXZpbmdVdGlscy5zYXZlX2RpcnR5X3BhY2thZ2VzKFRydWUsIFRydWUpCnNhdmVkID0gdW5yZWFsLkVkaXRvckFzc2V0TGlicmFyeS5kb2VzX2Fzc2V0X2V4aXN0KCcvR2FtZS9NYXBzL0ZvcmVzdExha2UnKQp1bnJlYWwubG9nKCdNQVBfU0FWRUQgZXhpc3RzPSVzJyAlIHNhdmVkKQppZiBub3Qgc2F2ZWQ6CiAgICByYWlzZSBSdW50aW1lRXJyb3IoJ01BUF9TQVZFX0ZBSUxFRCcpCg==" | base64 -d > gen_forest_lake.py
           echo "aW1wb3J0IHVucmVhbAoKb2sgPSB1bnJlYWwuRWRpdG9yTG9hZGluZ0FuZFNhdmluZ1V0aWxzLmxvYWRfbWFwKCcvR2FtZS9NYXBzL0ZvcmVzdExha2UnKQphY3RvcnMgPSB1bnJlYWwuRWRpdG9yTGV2ZWxMaWJyYXJ5LmdldF9hbGxfbGV2ZWxfYWN0b3JzKCkKY2xhc3NlcyA9IHNvcnRlZChzZXQoYS5nZXRfY2xhc3MoKS5nZXRfbmFtZSgpIGZvciBhIGluIGFjdG9ycykpCnVucmVhbC5sb2coJ1ZBTElEQVRJT04gYWN0b3JzPSVkIGNsYXNzZXM9JXMnICUgKGxlbihhY3RvcnMpLCBjbGFzc2VzKSkKcHJpbnQoJ1ZBTElEQVRJT05fUkVTVUxUIGxvYWRfb2s9JXMgYWN0b3JzPSVkIHBsYXllcnN0YXJ0PSVzJyAlIChvaywgbGVuKGFjdG9ycyksICdQbGF5ZXJTdGFydCcgaW4gY2xhc3NlcykpCmlmIG5vdCBvayBvciAnUGxheWVyU3RhcnQnIG5vdCBpbiBjbGFzc2VzIG9yIGxlbihhY3RvcnMpIDwgMjA6CiAgICByYWlzZSBSdW50aW1lRXJyb3IoJ01BUF9WQUxJREFUSU9OX0ZBSUxFRCcpCg==" | base64 -d > validate_map.py
           python3 -c "import ast; ast.parse(open('gen_forest_lake.py').read()); ast.parse(open('validate_map.py').read())"
+          ICU_ARGS=""
+          [ -n "$ICU_DAT" ] && ICU_ARGS="-ICUDataDirectory=$(dirname "$ICU_DAT")"
           set +e
-          "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=pythonscript -script="$PWD/gen_forest_lake.py" -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > gen.log 2>&1
+          "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" $ICU_ARGS -run=pythonscript -script="$PWD/gen_forest_lake.py" -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > gen.log 2>&1
           EXIT=$?
           set -e
           echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
@@ -92,8 +134,10 @@ jobs:
         run: |
           UE_ROOT="$HOME/UE5"
           EDITOR_BIN=$(ls "$UE_ROOT"/Engine/Binaries/Linux/UnrealEditor-Cmd "$UE_ROOT"/Engine/Binaries/Linux/CRUnrealEditor-Cmd 2>/dev/null | head -1)
+          ICU_ARGS=""
+          [ -n "$ICU_DAT" ] && ICU_ARGS="-ICUDataDirectory=$(dirname "$ICU_DAT")"
           set +e
-          "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=pythonscript -script="$PWD/validate_map.py" -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > validate.log 2>&1
+          "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" $ICU_ARGS -run=pythonscript -script="$PWD/validate_map.py" -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > validate.log 2>&1
           EXIT=$?
           set -e
           echo "validate_exit=$EXIT" >> "$GITHUB_OUTPUT"
