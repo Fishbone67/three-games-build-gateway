@@ -90,4 +90,11 @@ jobs:
               echo "::error::CONTENTS_HTTP_${contents_status}: Could not confirm contents access."
               exit 1
               ;;
+
+          git_status="$(cd "$(mktemp -d)" && git ls-remote "https://x-access-token:${REPO_TOKEN}@github.com/Fishbone67/mistbound-lost-isles.git" HEAD > /dev/null 2>&1; echo $?)"
+          if [ "$git_status" != "0" ]; then
+            echo "::error::GIT_CHANNEL_DENIED: Token works for API but git operations are rejected. Regenerate the token with Contents: Read permission."
+            exit 1
+          fi
+          echo "PASS: git channel OK."
           esac
