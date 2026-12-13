@@ -40,10 +40,11 @@ def included(name):
         seg = name.split("/")
         if name.endswith(".uplugin"):
             return True  # plugin descriptors — always, any depth
+        # plugin Sdks dirs carry vendored libs (Oodle etc.) needed at link time
+        if "Sdks/" in name:
+            return not name.endswith(".o")
         # variable-depth plugin trees: locate the marker segment
         for i, s in enumerate(seg):
-            if s == "Sdks":
-                return True  # plugin bundled SDK libs/includes (Oodle etc.)
             if s in ("Source", "Config", "Intermediate"):
                 return not name.endswith(".o")
             if s == "Binaries":
