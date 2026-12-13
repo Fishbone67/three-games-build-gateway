@@ -73,80 +73,9 @@ jobs:
           UE_ROOT="$HOME/UE5"
           EDITOR_BIN=$(ls "$UE_ROOT"/Engine/Binaries/Linux/UnrealEditor-Cmd "$UE_ROOT"/Engine/Binaries/Linux/CRUnrealEditor-Cmd 2>/dev/null | head -1)
           chmod +x "$EDITOR_BIN"
-          cat > gen_forest_lake.py <<'PYEOF'
-import unreal, random
-
-random.seed(42)
-LES = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-ACT = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-
-map_path = '/Game/Maps/ForestLake'
-LES.new_level(map_path)
-
-cube = unreal.load_asset('/Engine/BasicShapes/Cube')
-plane = unreal.load_asset('/Engine/BasicShapes/Plane')
-cyl = unreal.load_asset('/Engine/BasicShapes/Cylinder')
-cone = unreal.load_asset('/Engine/BasicShapes/Cone')
-missing = [n for n, o in [('Cube', cube), ('Plane', plane), ('Cylinder', cyl), ('Cone', cone)] if not o]
-if missing:
-    raise RuntimeError('MISSING_BASIC_SHAPES %s' % missing)
-
-# ground 200m x 200m, top surface at z=0
-ground = ACT.spawn_actor_from_object(cube, unreal.Vector(0, 0, -200))
-ground.set_actor_scale3d(unreal.Vector(200, 200, 2))
-ground.set_actor_label('SM_Ground')
-
-# translucent lake water plane 40m x 40m, 5cm above ground
-AT = unreal.AssetToolsHelpers.get_asset_tools()
-mat = AT.create_asset('M_LakeWater', '/Game/Materials', unreal.Material, unreal.MaterialFactoryNew())
-ME = unreal.MaterialEditingLibrary
-node = ME.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -300, 0)
-node.constant = unreal.LinearColor(0.08, 0.35, 0.55, 0.7)
-ME.connect_material_property(node, '', unreal.MaterialProperty.MP_BASE_COLOR)
-mat.set_blend_mode(unreal.BlendMode.BLEND_TRANSLUCENT)
-ME.set_material_property(mat, unreal.MaterialProperty.MP_SHADING_MODEL, unreal.ShadingModel.MSM_UNLIT)
-unreal.EditorAssetLibrary.save_loaded_asset(mat)
-
-water = ACT.spawn_actor_from_object(plane, unreal.Vector(0, 0, 5))
-water.set_actor_scale3d(unreal.Vector(40, 40, 1))
-water.set_actor_label('SM_LakeWater')
-water.get_editor_property('static_mesh_component').set_material(0, mat)
-
-# procedural trees: trunk cylinder + cone crown, avoid lake area
-count = 0
-for i in range(40):
-    while True:
-        x = random.uniform(-90, 90)
-        y = random.uniform(-90, 90)
-        if not (abs(x) < 25 and abs(y) < 25):
-            break
-    t = ACT.spawn_actor_from_object(cyl, unreal.Vector(x, y, 150))
-    t.set_actor_scale3d(unreal.Vector(0.6, 0.6, 3))
-    t.set_actor_label('Tree_Trunk_%02d' % i)
-    f = ACT.spawn_actor_from_object(cone, unreal.Vector(x, y, 650))
-    f.set_actor_scale3d(unreal.Vector(2.5, 2.5, 4))
-    f.set_actor_label('Tree_Crown_%02d' % i)
-    count += 1
-unreal.log('GENERATED_TREES %d' % count)
-
-# environment
-sun = ACT.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 500), unreal.Rotator(pitch=-50, yaw=30, roll=0))
-sun.set_actor_label('Sun')
-skyl = ACT.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 400))
-skyl.set_actor_label('SkyLight')
-ACT.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0)).set_actor_label('Fog')
-ACT.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0)).set_actor_label('Atmosphere')
-
-# player spawn point
-ps = ACT.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(10, 10, 120))
-ps.set_actor_label('PlayerStart')
-
-unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
-saved = unreal.EditorAssetLibrary.does_asset_exist('/Game/Maps/ForestLake')
-unreal.log('MAP_SAVED exists=%s' % saved)
-if not saved:
-    raise RuntimeError('MAP_SAVE_FAILED')
-PYEOF
+          echo "aW1wb3J0IHVucmVhbCwgcmFuZG9tCgpyYW5kb20uc2VlZCg0MikKTEVTID0gdW5yZWFsLmdldF9lZGl0b3Jfc3Vic3lzdGVtKHVucmVhbC5MZXZlbEVkaXRvclN1YnN5c3RlbSkKQUNUID0gdW5yZWFsLmdldF9lZGl0b3Jfc3Vic3lzdGVtKHVucmVhbC5FZGl0b3JBY3RvclN1YnN5c3RlbSkKCm1hcF9wYXRoID0gJy9HYW1lL01hcHMvRm9yZXN0TGFrZScKTEVTLm5ld19sZXZlbChtYXBfcGF0aCkKCmN1YmUgPSB1bnJlYWwubG9hZF9hc3NldCgnL0VuZ2luZS9CYXNpY1NoYXBlcy9DdWJlJykKcGxhbmUgPSB1bnJlYWwubG9hZF9hc3NldCgnL0VuZ2luZS9CYXNpY1NoYXBlcy9QbGFuZScpCmN5bCA9IHVucmVhbC5sb2FkX2Fzc2V0KCcvRW5naW5lL0Jhc2ljU2hhcGVzL0N5bGluZGVyJykKY29uZSA9IHVucmVhbC5sb2FkX2Fzc2V0KCcvRW5naW5lL0Jhc2ljU2hhcGVzL0NvbmUnKQptaXNzaW5nID0gW24gZm9yIG4sIG8gaW4gWygnQ3ViZScsIGN1YmUpLCAoJ1BsYW5lJywgcGxhbmUpLCAoJ0N5bGluZGVyJywgY3lsKSwgKCdDb25lJywgY29uZSldIGlmIG5vdCBvXQppZiBtaXNzaW5nOgogICAgcmFpc2UgUnVudGltZUVycm9yKCdNSVNTSU5HX0JBU0lDX1NIQVBFUyAlcycgJSBtaXNzaW5nKQoKIyBncm91bmQgMjAwbSB4IDIwMG0sIHRvcCBzdXJmYWNlIGF0IHo9MApncm91bmQgPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9vYmplY3QoY3ViZSwgdW5yZWFsLlZlY3RvcigwLCAwLCAtMjAwKSkKZ3JvdW5kLnNldF9hY3Rvcl9zY2FsZTNkKHVucmVhbC5WZWN0b3IoMjAwLCAyMDAsIDIpKQpncm91bmQuc2V0X2FjdG9yX2xhYmVsKCdTTV9Hcm91bmQnKQoKIyB0cmFuc2x1Y2VudCBsYWtlIHdhdGVyIHBsYW5lIDQwbSB4IDQwbSwgNWNtIGFib3ZlIGdyb3VuZApBVCA9IHVucmVhbC5Bc3NldFRvb2xzSGVscGVycy5nZXRfYXNzZXRfdG9vbHMoKQptYXQgPSBBVC5jcmVhdGVfYXNzZXQoJ01fTGFrZVdhdGVyJywgJy9HYW1lL01hdGVyaWFscycsIHVucmVhbC5NYXRlcmlhbCwgdW5yZWFsLk1hdGVyaWFsRmFjdG9yeU5ldygpKQpNRSA9IHVucmVhbC5NYXRlcmlhbEVkaXRpbmdMaWJyYXJ5Cm5vZGUgPSBNRS5jcmVhdGVfbWF0ZXJpYWxfZXhwcmVzc2lvbihtYXQsIHVucmVhbC5NYXRlcmlhbEV4cHJlc3Npb25Db25zdGFudDNWZWN0b3IsIC0zMDAsIDApCm5vZGUuY29uc3RhbnQgPSB1bnJlYWwuTGluZWFyQ29sb3IoMC4wOCwgMC4zNSwgMC41NSwgMC43KQpNRS5jb25uZWN0X21hdGVyaWFsX3Byb3BlcnR5KG5vZGUsICcnLCB1bnJlYWwuTWF0ZXJpYWxQcm9wZXJ0eS5NUF9CQVNFX0NPTE9SKQptYXQuc2V0X2JsZW5kX21vZGUodW5yZWFsLkJsZW5kTW9kZS5CTEVORF9UUkFOU0xVQ0VOVCkKTUUuc2V0X21hdGVyaWFsX3Byb3BlcnR5KG1hdCwgdW5yZWFsLk1hdGVyaWFsUHJvcGVydHkuTVBfU0hBRElOR19NT0RFTCwgdW5yZWFsLlNoYWRpbmdNb2RlbC5NU01fVU5MSVQpCnVucmVhbC5FZGl0b3JBc3NldExpYnJhcnkuc2F2ZV9sb2FkZWRfYXNzZXQobWF0KQoKd2F0ZXIgPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9vYmplY3QocGxhbmUsIHVucmVhbC5WZWN0b3IoMCwgMCwgNSkpCndhdGVyLnNldF9hY3Rvcl9zY2FsZTNkKHVucmVhbC5WZWN0b3IoNDAsIDQwLCAxKSkKd2F0ZXIuc2V0X2FjdG9yX2xhYmVsKCdTTV9MYWtlV2F0ZXInKQp3YXRlci5nZXRfZWRpdG9yX3Byb3BlcnR5KCdzdGF0aWNfbWVzaF9jb21wb25lbnQnKS5zZXRfbWF0ZXJpYWwoMCwgbWF0KQoKIyBwcm9jZWR1cmFsIHRyZWVzOiB0cnVuayBjeWxpbmRlciArIGNvbmUgY3Jvd24sIGF2b2lkIGxha2UgYXJlYQpjb3VudCA9IDAKZm9yIGkgaW4gcmFuZ2UoNDApOgogICAgd2hpbGUgVHJ1ZToKICAgICAgICB4ID0gcmFuZG9tLnVuaWZvcm0oLTkwLCA5MCkKICAgICAgICB5ID0gcmFuZG9tLnVuaWZvcm0oLTkwLCA5MCkKICAgICAgICBpZiBub3QgKGFicyh4KSA8IDI1IGFuZCBhYnMoeSkgPCAyNSk6CiAgICAgICAgICAgIGJyZWFrCiAgICB0ID0gQUNULnNwYXduX2FjdG9yX2Zyb21fb2JqZWN0KGN5bCwgdW5yZWFsLlZlY3Rvcih4LCB5LCAxNTApKQogICAgdC5zZXRfYWN0b3Jfc2NhbGUzZCh1bnJlYWwuVmVjdG9yKDAuNiwgMC42LCAzKSkKICAgIHQuc2V0X2FjdG9yX2xhYmVsKCdUcmVlX1RydW5rXyUwMmQnICUgaSkKICAgIGYgPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9vYmplY3QoY29uZSwgdW5yZWFsLlZlY3Rvcih4LCB5LCA2NTApKQogICAgZi5zZXRfYWN0b3Jfc2NhbGUzZCh1bnJlYWwuVmVjdG9yKDIuNSwgMi41LCA0KSkKICAgIGYuc2V0X2FjdG9yX2xhYmVsKCdUcmVlX0Nyb3duXyUwMmQnICUgaSkKICAgIGNvdW50ICs9IDEKdW5yZWFsLmxvZygnR0VORVJBVEVEX1RSRUVTICVkJyAlIGNvdW50KQoKIyBlbnZpcm9ubWVudApzdW4gPSBBQ1Quc3Bhd25fYWN0b3JfZnJvbV9jbGFzcyh1bnJlYWwuRGlyZWN0aW9uYWxMaWdodCwgdW5yZWFsLlZlY3RvcigwLCAwLCA1MDApLCB1bnJlYWwuUm90YXRvcihwaXRjaD0tNTAsIHlhdz0zMCwgcm9sbD0wKSkKc3VuLnNldF9hY3Rvcl9sYWJlbCgnU3VuJykKc2t5bCA9IEFDVC5zcGF3bl9hY3Rvcl9mcm9tX2NsYXNzKHVucmVhbC5Ta3lMaWdodCwgdW5yZWFsLlZlY3RvcigwLCAwLCA0MDApKQpza3lsLnNldF9hY3Rvcl9sYWJlbCgnU2t5TGlnaHQnKQpBQ1Quc3Bhd25fYWN0b3JfZnJvbV9jbGFzcyh1bnJlYWwuRXhwb25lbnRpYWxIZWlnaHRGb2csIHVucmVhbC5WZWN0b3IoMCwgMCwgMCkpLnNldF9hY3Rvcl9sYWJlbCgnRm9nJykKQUNULnNwYXduX2FjdG9yX2Zyb21fY2xhc3ModW5yZWFsLlNreUF0bW9zcGhlcmUsIHVucmVhbC5WZWN0b3IoMCwgMCwgMCkpLnNldF9hY3Rvcl9sYWJlbCgnQXRtb3NwaGVyZScpCgojIHBsYXllciBzcGF3biBwb2ludApwcyA9IEFDVC5zcGF3bl9hY3Rvcl9mcm9tX2NsYXNzKHVucmVhbC5QbGF5ZXJTdGFydCwgdW5yZWFsLlZlY3RvcigxMCwgMTAsIDEyMCkpCnBzLnNldF9hY3Rvcl9sYWJlbCgnUGxheWVyU3RhcnQnKQoKdW5yZWFsLkVkaXRvckxvYWRpbmdBbmRTYXZpbmdVdGlscy5zYXZlX2RpcnR5X3BhY2thZ2VzKFRydWUsIFRydWUpCnNhdmVkID0gdW5yZWFsLkVkaXRvckFzc2V0TGlicmFyeS5kb2VzX2Fzc2V0X2V4aXN0KCcvR2FtZS9NYXBzL0ZvcmVzdExha2UnKQp1bnJlYWwubG9nKCdNQVBfU0FWRUQgZXhpc3RzPSVzJyAlIHNhdmVkKQppZiBub3Qgc2F2ZWQ6CiAgICByYWlzZSBSdW50aW1lRXJyb3IoJ01BUF9TQVZFX0ZBSUxFRCcpCg==" | base64 -d > gen_forest_lake.py
+          echo "aW1wb3J0IHVucmVhbAoKb2sgPSB1bnJlYWwuRWRpdG9yTG9hZGluZ0FuZFNhdmluZ1V0aWxzLmxvYWRfbWFwKCcvR2FtZS9NYXBzL0ZvcmVzdExha2UnKQphY3RvcnMgPSB1bnJlYWwuRWRpdG9yTGV2ZWxMaWJyYXJ5LmdldF9hbGxfbGV2ZWxfYWN0b3JzKCkKY2xhc3NlcyA9IHNvcnRlZChzZXQoYS5nZXRfY2xhc3MoKS5nZXRfbmFtZSgpIGZvciBhIGluIGFjdG9ycykpCnVucmVhbC5sb2coJ1ZBTElEQVRJT04gYWN0b3JzPSVkIGNsYXNzZXM9JXMnICUgKGxlbihhY3RvcnMpLCBjbGFzc2VzKSkKcHJpbnQoJ1ZBTElEQVRJT05fUkVTVUxUIGxvYWRfb2s9JXMgYWN0b3JzPSVkIHBsYXllcnN0YXJ0PSVzJyAlIChvaywgbGVuKGFjdG9ycyksICdQbGF5ZXJTdGFydCcgaW4gY2xhc3NlcykpCmlmIG5vdCBvayBvciAnUGxheWVyU3RhcnQnIG5vdCBpbiBjbGFzc2VzIG9yIGxlbihhY3RvcnMpIDwgMjA6CiAgICByYWlzZSBSdW50aW1lRXJyb3IoJ01BUF9WQUxJREFUSU9OX0ZBSUxFRCcpCg==" | base64 -d > validate_map.py
+          python3 -c "import ast; ast.parse(open('gen_forest_lake.py').read()); ast.parse(open('validate_map.py').read())"
           set +e
           "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=pythonscript -script="$PWD/gen_forest_lake.py" -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > gen.log 2>&1
           EXIT=$?
@@ -163,17 +92,6 @@ PYEOF
         run: |
           UE_ROOT="$HOME/UE5"
           EDITOR_BIN=$(ls "$UE_ROOT"/Engine/Binaries/Linux/UnrealEditor-Cmd "$UE_ROOT"/Engine/Binaries/Linux/CRUnrealEditor-Cmd 2>/dev/null | head -1)
-          cat > validate_map.py <<'PYEOF'
-import unreal
-
-ok = unreal.EditorLoadingAndSavingUtils.load_map('/Game/Maps/ForestLake')
-actors = unreal.EditorLevelLibrary.get_all_level_actors()
-classes = sorted(set(a.get_class().get_name() for a in actors))
-unreal.log('VALIDATION actors=%d classes=%s' % (len(actors), classes))
-print('VALIDATION_RESULT load_ok=%s actors=%d playerstart=%s' % (ok, len(actors), 'PlayerStart' in classes))
-if not ok or 'PlayerStart' not in classes or len(actors) < 20:
-    raise RuntimeError('MAP_VALIDATION_FAILED')
-PYEOF
           set +e
           "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=pythonscript -script="$PWD/validate_map.py" -nullrhi -unattended -nopause -nosplash -stdout -fullstdoutlogfiles > validate.log 2>&1
           EXIT=$?
