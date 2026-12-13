@@ -64,6 +64,13 @@ jobs:
               ;;
           esac
 
+          git_status="$(cd "$(mktemp -d)" && git ls-remote "https://x-access-token:${REPO_TOKEN}@github.com/Fishbone67/mistbound-lost-isles.git" HEAD > /dev/null 2>&1; echo $?)" || true
+          if [ "$git_status" != "0" ]; then
+            echo "::error::GIT_CHANNEL_DENIED: Token works for API but git operations are rejected. Regenerate the token with Contents: Read permission."
+            exit 1
+          fi
+          echo "PASS: git channel OK."
+
           contents_status="$(curl -sS -o "$TMP" -w '%{http_code}' \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
