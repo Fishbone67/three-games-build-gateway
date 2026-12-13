@@ -96,7 +96,6 @@ jobs:
               exit 1
             fi
 
-            base64 -d "$tmpdir/vault-status.json" >/dev/null 2>&1 || true
             jq -r '.content // empty' "$vault_json" | tr -d '\n' | base64 -d > "$tmpdir/project-status.md"
             archive_matches=0
             for i in "${!repos[@]}"; do
