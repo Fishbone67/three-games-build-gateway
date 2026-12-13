@@ -1,0 +1,191 @@
+name: Unreal Project Source Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: "Select one private game repository to audit"
+        required: true
+        default: shiguang
+        type: choice
+        options:
+          - shiguang
+          - jiuxiao
+          - mistbound
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-source-audit-${{ github.event_name == 'schedule' && 'scheduled' || inputs.game }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Private source audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ github.event_name == 'schedule' && fromJSON('["shiguang","jiuxiao","mistbound"]') || fromJSON(format('["{0}"]', inputs.game)) }}
+    env:
+      TARGET_REPO: ${{ matrix.game == 'shiguang' && 'Fishbone67/shiguang-home' || matrix.game == 'jiuxiao' && 'Fishbone67/jiuxiao' || 'Fishbone67/mistbound-lost-isles' }}
+      REPORT_FILE: private-audit-${{ matrix.game }}.md
+
+    steps:
+      - name: Validate selected private read credential
+        shell: bash
+        env:
+          GAME: ${{ matrix.game }}
+          SHIGUANG_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+          JIUXIAO_TOKEN: ${{ secrets.JIUXIAO_READ_TOKEN }}
+          MISTBOUND_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
+          VAULT_TOKEN: ${{ secrets.VAULT_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          case "$GAME" in
+            shiguang) test -n "$SHIGUANG_TOKEN" ;;
+            jiuxiao) test -n "$JIUXIAO_TOKEN" ;;
+            mistbound) test -n "$MISTBOUND_TOKEN" ;;
+            *) exit 2 ;;
+          esac || { echo "::error::Selected private read credential is missing."; exit 2; }
+          test -n "$VAULT_TOKEN" || { echo "::error::Private vault write credential is missing."; exit 2; }
+
+      - name: Clone Shiguang privately
+        if: ${{ matrix.game == 'shiguang' }}
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          if ! git -c http.extraheader="AUTHORIZATION: basic $auth" clone --quiet --depth 1 https://github.com/Fishbone67/shiguang-home.git source >/dev/null 2>&1; then
+            echo "::error::Private source checkout failed; details suppressed."
+            exit 1
+          fi
+          unset auth REPO_TOKEN
+
+      - name: Clone Jiuxiao privately
+        if: ${{ matrix.game == 'jiuxiao' }}
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.JIUXIAO_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          if ! git -c http.extraheader="AUTHORIZATION: basic $auth" clone --quiet --depth 1 https://github.com/Fishbone67/jiuxiao.git source >/dev/null 2>&1; then
+            echo "::error::Private source checkout failed; details suppressed."
+            exit 1
+          fi
+          unset auth REPO_TOKEN
+
+      - name: Clone Mistbound privately
+        if: ${{ matrix.game == 'mistbound' }}
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          if ! git -c http.extraheader="AUTHORIZATION: basic $auth" clone --quiet --depth 1 https://github.com/Fishbone67/mistbound-lost-isles.git source >/dev/null 2>&1; then
+            echo "::error::Private source checkout failed; details suppressed."
+            exit 1
+          fi
+          unset auth REPO_TOKEN
+
+      - name: Inspect source privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd source
+          REPORT="$GITHUB_WORKSPACE/${REPORT_FILE}"
+          PROJECT_FILE="$(find . -maxdepth 1 -type f -name '*.uproject' -print -quit)"
+          {
+            echo "# Private Unreal source audit"
+            echo "- Project key: ${{ matrix.game }}"
+            echo "- Repository: ${TARGET_REPO}"
+            echo "- Commit: $(git rev-parse HEAD)"
+            echo "- Audited at UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "- Git tracked files: $(git ls-files | wc -l | tr -d ' ')"
+            if [ -z "$PROJECT_FILE" ]; then
+              echo "- Project descriptor: MISSING"
+              exit 3
+            fi
+            python3 - "$PROJECT_FILE" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1],encoding="utf-8"))
+          print(f"- Unreal Engine association: {d.get('EngineAssociation','not specified')}")
+          print(f"- Declared C++ modules: {len(d.get('Modules',[]))}")
+          print(f"- Enabled project plugins: {sum(1 for p in d.get('Plugins',[]) if p.get('Enabled'))}")
+          PY
+            for dir in Config Content Source Plugins; do
+              if [ -d "$dir" ]; then echo "- Directory $dir: present"; else echo "- Directory $dir: missing"; fi
+            done
+            ASSET_COUNT=0; MAP_COUNT=0
+            if [ -d Content ]; then
+              ASSET_COUNT="$(find Content -type f \( -iname '*.uasset' -o -iname '*.umap' \) | wc -l | tr -d ' ')"
+              MAP_COUNT="$(find Content -type f -iname '*.umap' | wc -l | tr -d ' ')"
+            fi
+            CPP_COUNT="$(find Source -type f \( -iname '*.cpp' -o -iname '*.h' \) 2>/dev/null | wc -l | tr -d ' ')"
+            echo "- Unreal assets: $ASSET_COUNT"
+            echo "- Unreal maps: $MAP_COUNT"
+            echo "- C++ source/header files: $CPP_COUNT"
+            echo
+            echo "## Map configuration references"
+            if [ -d Config ]; then
+              grep -RhoE '(/Script/Engine\.World|/Game/[^" ]+)' Config 2>/dev/null | sort -u || true
+            else
+              echo "No Config directory."
+            fi
+            echo
+            echo "## Automation and tests"
+            for dir in Tests test tests Automation; do
+              if [ -d "$dir" ]; then echo "- Found: $dir"; fi
+            done
+          } > "$REPORT"
+          echo "Private audit generated; details withheld from public logs."
+
+      - name: Save detailed report to private project vault
+        shell: bash
+        env:
+          VAULT_WRITE_TOKEN: ${{ secrets.VAULT_WRITE_TOKEN }}
+          GAME: ${{ matrix.game }}
+          REPORT_FILE: ${{ env.REPORT_FILE }}
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import base64, json, os, urllib.error, urllib.request
+          owner, repo = "Fishbone67", "three-games-studio-vault"
+          path = f"PRIVATE_AUDITS/{os.environ['GAME']}/latest.md"
+          token = os.environ["VAULT_WRITE_TOKEN"]
+          api = f"https://api.github.com/repos/{owner}/{repo}/contents/{path}"
+          headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+          sha = None
+          try:
+              req = urllib.request.Request(api, headers=headers)
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  sha = json.load(response).get("sha")
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise SystemExit("Private vault lookup failed; response suppressed.")
+          with open(os.environ["REPORT_FILE"], "rb") as f:
+              content = base64.b64encode(f.read()).decode("ascii")
+          body = {"message": f"Update private {os.environ['GAME']} source audit", "content": content}
+          if sha:
+              body["sha"] = sha
+          req = urllib.request.Request(api, data=json.dumps(body).encode(), headers={**headers, "Content-Type":"application/json"}, method="PUT")
+          try:
+              with urllib.request.urlopen(req, timeout=30):
+                  pass
+          except Exception:
+              raise SystemExit("Private vault report write failed; response suppressed.")
+          print("Private vault report saved.")
+          PY
+
+      - name: Remove temporary report
+        if: always()
+        shell: bash
+        run: rm -f "$GITHUB_WORKSPACE/${REPORT_FILE}"

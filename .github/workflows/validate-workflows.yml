@@ -1,0 +1,45 @@
+name: Validate GitHub Actions workflows
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "reports/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout public gateway
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Parse workflow YAML files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").sort.each { |file| YAML.parse_file(file); puts "YAML syntax OK: #{file}" }'
+
+      - name: Verify private audit controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=".github/workflows/unreal-source-audit.yml"
+          test -f "$file"
+          grep -q 'workflow_dispatch:' "$file"
+          grep -q 'schedule:' "$file"
+          grep -q 'VAULT_WRITE_TOKEN' "$file"
+          grep -q 'three-games-studio-vault/contents' "$file" || grep -q 'three-games-studio-vault' "$file"
+          grep -q 'PRIVATE_AUDITS/' "$file"
+          grep -q 'clone --quiet --depth 1' "$file"
+          grep -q 'Private vault report saved' "$file"
+          grep -q 'if: always()' "$file"
+          ! grep -Eq 'upload-artifact@|actions/upload-artifact|GITHUB_STEP_SUMMARY.*REPORT|cat "\$REPORT"' "$file"
+          ! grep -Eq 'contents: write|pull-requests: write' "$file"
+          echo "Private audit and vault-write controls passed."
