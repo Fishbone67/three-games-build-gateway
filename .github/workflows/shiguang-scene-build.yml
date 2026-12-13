@@ -73,6 +73,8 @@ jobs:
           tail -5 "$CFG"
 
       - name: Ensure ICU data present
+        env:
+          GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
         run: |
           UE_ROOT="$HOME/UE5"
           if [ -n "$ICU_DAT" ]; then
@@ -86,24 +88,19 @@ jobs:
           echo "ICU version: $ICU_VER"
           mkdir -p "$UE_ROOT/Engine/Content/Internationalization"
           if [ -n "$ICU_VER" ]; then
-            for TAG in "release-$ICU_VER-1" "release-$ICU_VER-2" "release-$ICU_VER"; do
-              echo "checking ICU release $TAG"
-              ASSETS=$(curl -sf "https://api.github.com/repos/unicode-org/icu/releases/tags/$TAG" | grep -oE '"name": "[^"]+"' | cut -d'"' -f4 || true)
-              echo "$ASSETS"
-              DATA_ASSET=$(echo "$ASSETS" | grep -iE "data.*zip|zip.*data" | grep -viE "source|bin" | head -1)
-              if [ -n "$DATA_ASSET" ]; then
-                URL="https://github.com/unicode-org/icu/releases/download/$TAG/$DATA_ASSET"
-                echo "downloading $URL"
-                curl -sfL -o /tmp/icu-data.zip "$URL" && {
-                  mkdir -p /tmp/icu-data && unzip -q -o /tmp/icu-data.zip -d /tmp/icu-data
-                  DAT=$(find /tmp/icu-data -iname "icudt${ICU_VER}l.dat" | head -1)
-                  [ -n "$DAT" ] || DAT=$(find /tmp/icu-data -iname "icudt*.dat" | head -1)
-                  if [ -n "$DAT" ]; then
-                    cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
-                    echo "ICU data installed from $TAG/$DATA_ASSET"
-                    break
-                  fi
-                }
+            for TAG in "release-$ICU_VER.3" "release-$ICU_VER.2" "release-$ICU_VER.1" "release-$ICU_VER"; do
+              echo "trying ICU release $TAG"
+              if gh release download "$TAG" -R unicode-org/icu -p "*data-bin-l.zip" -D /tmp/icu-dl 2>/tmp/icu-dl.log; then
+                mkdir -p /tmp/icu-data && unzip -q -o /tmp/icu-dl/*data-bin-l.zip -d /tmp/icu-data
+                DAT=$(find /tmp/icu-data -iname "icudt${ICU_VER}l.dat" | head -1)
+                [ -n "$DAT" ] || DAT=$(find /tmp/icu-data -iname "icudt*.dat" | head -1)
+                if [ -n "$DAT" ]; then
+                  cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
+                  echo "ICU data installed from $TAG"
+                  break
+                fi
+              else
+                echo "release $TAG not available: $(tail -1 /tmp/icu-dl.log 2>/dev/null || true)"
               fi
             done
           fi
