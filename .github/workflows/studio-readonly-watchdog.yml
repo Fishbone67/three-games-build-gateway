@@ -1,0 +1,126 @@
+name: Studio Read-Only Watchdog
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Four checks per day (UTC). Scheduled jobs are not an always-on process.
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-read-only-watchdog
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Check private project access and archived baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SHIGUANG_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+      JIUXIAO_TOKEN: ${{ secrets.JIUXIAO_READ_TOKEN }}
+      MISTBOUND_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
+      VAULT_TOKEN: ${{ secrets.VAULT_READ_TOKEN }}
+    steps:
+      - name: Check repository heads without exposing private metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"; unset SHIGUANG_TOKEN JIUXIAO_TOKEN MISTBOUND_TOKEN VAULT_TOKEN' EXIT
+
+          repos=("Fishbone67/shiguang-home" "Fishbone67/jiuxiao" "Fishbone67/mistbound-lost-isles")
+          tokens=("$SHIGUANG_TOKEN" "$JIUXIAO_TOKEN" "$MISTBOUND_TOKEN")
+          current_shas=()
+          reachable=0
+
+          for i in "${!repos[@]}"; do
+            repo="${repos[$i]}"
+            token="${tokens[$i]}"
+            response="$tmpdir/repo-$i.json"
+            commits="$tmpdir/commits-$i.json"
+
+            if [ -z "$token" ]; then
+              echo "::error::A required read-only repository credential is unavailable."
+              exit 2
+            fi
+
+            code="$(curl -sS -o "$response" -w '%{http_code}' \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Authorization: Bearer $token" \
+              "https://api.github.com/repos/$repo" || true)"
+            if [ "$code" != "200" ]; then
+              echo "::error::At least one private project repository could not be verified (HTTP $code)."
+              exit 1
+            fi
+
+            branch="$(jq -r '.default_branch // empty' "$response")"
+            if [ -z "$branch" ]; then
+              echo "::error::A private project repository has no readable default branch."
+              exit 1
+            fi
+
+            code="$(curl -sS -o "$commits" -w '%{http_code}' \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Authorization: Bearer $token" \
+              "https://api.github.com/repos/$repo/commits?sha=$branch&per_page=1" || true)"
+            if [ "$code" != "200" ]; then
+              echo "::error::A private project repository's latest commit could not be read (HTTP $code)."
+              exit 1
+            fi
+
+            sha="$(jq -r '.[0].sha // empty' "$commits")"
+            if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::A private project repository returned an invalid latest-commit response."
+              exit 1
+            fi
+            current_shas[$i]="$sha"
+            reachable=$((reachable + 1))
+          done
+
+          archive_result="SKIPPED (VAULT_READ_TOKEN not configured)"
+          if [ -n "$VAULT_TOKEN" ]; then
+            vault_json="$tmpdir/vault-status.json"
+            code="$(curl -sS -o "$vault_json" -w '%{http_code}' \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Authorization: Bearer $VAULT_TOKEN" \
+              "https://api.github.com/repos/Fishbone67/three-games-studio-vault/contents/PROJECT_STATUS.md?ref=main" || true)"
+            if [ "$code" != "200" ]; then
+              echo "::error::The private studio archive could not be read with its read-only credential (HTTP $code)."
+              exit 1
+            fi
+
+            base64 -d "$tmpdir/vault-status.json" >/dev/null 2>&1 || true
+            jq -r '.content // empty' "$vault_json" | tr -d '\n' | base64 -d > "$tmpdir/project-status.md"
+            archive_matches=0
+            for i in "${!repos[@]}"; do
+              row="$(grep -F "${repos[$i]}" "$tmpdir/project-status.md" | head -n 1 || true)"
+              expected="$(printf '%s\n' "$row" | grep -Eo '[0-9a-f]{40}' | head -n 1 || true)"
+              if [ -n "$expected" ] && [ "$expected" = "${current_shas[$i]}" ]; then
+                archive_matches=$((archive_matches + 1))
+              fi
+            done
+            if [ "$archive_matches" -eq 3 ]; then
+              archive_result="MATCH (3/3 project heads match the archived snapshot)"
+            else
+              archive_result="DRIFT DETECTED (one or more project heads differ from the archived snapshot)"
+              echo "::warning::The private archive snapshot needs review; no files were changed."
+            fi
+          fi
+
+          {
+            echo "### Studio read-only watchdog"
+            echo
+            echo "- Private game repositories reachable: $reachable/3"
+            echo "- Archive comparison: $archive_result"
+            echo "- Code changes, builds, deployments, and archive writes: none"
+            echo "- Private commit identifiers, source contents, and credentials are not printed or uploaded."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Read-only watchdog completed. Private project details were intentionally suppressed."
