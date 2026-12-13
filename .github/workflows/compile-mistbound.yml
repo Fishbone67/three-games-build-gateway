@@ -7,13 +7,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: compile-shiguang
+  group: compile-mistbound
   cancel-in-progress: false
 
 jobs:
   compile:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - name: Free disk space
         run: |
@@ -43,11 +43,13 @@ jobs:
       - name: Compile (headless C++)
         id: build
         run: |
-          set -o pipefail
           UE_ROOT="$HOME/UE5"
           chmod +x "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh"
+          set +e
           "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" MistboundLostIslesEditor Linux Development             -project="$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -WaitMutex > build.log 2>&1
-          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+          RC=$?
+          echo "exit_code=$RC" >> "$GITHUB_OUTPUT"
+          exit $RC
 
       - name: Encrypt and upload private log
         if: always()
