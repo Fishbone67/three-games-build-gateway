@@ -26,12 +26,12 @@ jobs:
         with:
           repository: Fishbone67/mistbound-lost-isles
           ref: main
-          token: ${{ secrets.SHIGUANG_READ_TOKEN }}
+          token: ${{ secrets.MISTBOUND_READ_TOKEN }}
           path: project
 
       - name: Download and extract lean engine
         env:
-          GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
         run: |
           command -v zstd >/dev/null 2>&1 || sudo apt-get install -y -qq zstd
           mkdir -p "$HOME/leanparts"
