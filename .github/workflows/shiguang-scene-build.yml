@@ -109,12 +109,57 @@ jobs:
             mkdir -p "$HOME/fullparts" /tmp/full
             gh release download engine-relay -R Fishbone67/shiguang-home -p "chunk_*" -D "$HOME/fullparts"
             cat "$HOME"/fullparts/chunk_* | tar --zstd -xf - -C /tmp/full --wildcards "*icudt*" "*Internationalization*" 2>/dev/null || true
-            DAT=$(find /tmp/full -iname "icudt*.dat" | head -1)
+            DAT=$(find /tmp/full -iname "icudt*.dat" -o -iname "icudt[0-9]*[lb]" | head -1)
             [ -n "$DAT" ] || { echo "::error::BLOCKED_ICU_DATA_UNAVAILABLE"; exit 1; }
-            cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
+            echo "extracted from full engine: $DAT"
+            cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/icudt${ICU_VER}l.dat" 2>/dev/null || cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
             rm -rf "$HOME/fullparts" /tmp/full
           fi
-          ls -la "$UE_ROOT/Engine/Content/Internationalization/"
+          # hedges: engine ICU fork may build the name without extension; also offer project content dir (checked first by UE)
+          ICU_DIR="$UE_ROOT/Engine/Content/Internationalization"
+          for f in "$ICU_DIR"/icudt*.dat; do
+            [ -e "$f" ] || continue
+            base=$(basename "$f" .dat)
+            cp -n "$f" "$ICU_DIR/$base" 2>/dev/null || true
+            mkdir -p project/Content/Internationalization
+            cp -n "$f" "project/Content/Internationalization/$base.dat" 2>/dev/null || true
+            cp -n "$f" "project/Content/Internationalization/$base" 2>/dev/null || true
+          done
+          echo "## ICU data verification"
+          ls -la "$ICU_DIR" project/Content/Internationalization 2>/dev/null
+          for f in "$ICU_DIR"/icudt*; do
+            [ -e "$f" ] || continue
+            echo "--- $f"
+            md5sum "$f"
+            xxd -l 32 "$f"
+          done
+          # is ICU data statically embedded in the core lib?
+          CORE_LIB=$(ls "$UE_ROOT"/Engine/Binaries/Linux/libUnrealEditor-Core.so 2>/dev/null | head -1)
+          if [ -n "$CORE_LIB" ]; then
+            echo "## icudt symbols in core lib (embedded data check)"
+            readelf -sW "$CORE_LIB" 2>/dev/null | grep -i icudt | head -10 || echo "no icudt symbols (data not embedded)"
+            echo "## all icudt strings in core lib"
+            strings "$CORE_LIB" 2>/dev/null | grep -i "icudt" | sort -u | head -20
+          fi
+
+      - name: ICU diagnostics (strace file access)
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR_BIN=$(ls "$UE_ROOT"/Engine/Binaries/Linux/UnrealEditor-Cmd "$UE_ROOT"/Engine/Binaries/Linux/CRUnrealEditor-Cmd 2>/dev/null | head -1)
+          chmod +x "$EDITOR_BIN"
+          command -v strace >/dev/null 2>&1 || sudo apt-get install -y -qq strace
+          set +e
+          timeout 120 strace -f -qq -e trace=openat,open,stat,statx,access \
+            "$EDITOR_BIN" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" \
+            -run=pythonscript -script=/dev/null -nullrhi -unattended -nopause -nosplash -stdout \
+            > strace_run.log 2> strace_raw.log
+          set -e
+          echo "## ICU-related file accesses" | tee icu_diag.txt
+          grep -iE "icu|internationalization" strace_raw.log | head -60 | tee -a icu_diag.txt || echo "no icu file access observed"
+          echo "## last 40 syscalls before exit" | tee -a icu_diag.txt
+          tail -40 strace_raw.log | tee -a icu_diag.txt
+          echo "## editor stdout tail" | tee -a icu_diag.txt
+          tail -15 strace_run.log | tee -a icu_diag.txt
 
       - name: Generate ForestLake map (UE Python commandlet)
         id: gen
@@ -165,5 +210,7 @@ jobs:
             gen.log
             validate.log
             probe.txt
+            icu_diag.txt
+            strace_raw.log
           if-no-files-found: warn
           retention-days: 7
