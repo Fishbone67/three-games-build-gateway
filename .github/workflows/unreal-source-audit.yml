@@ -21,12 +21,12 @@ concurrency:
 
 jobs:
   audit:
-    name: Read-only source audit (${{ inputs.game }})
+    name: Read-only source audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       TARGET_REPO: ${{ inputs.game == 'shiguang' && 'Fishbone67/shiguang-home' || inputs.game == 'jiuxiao' && 'Fishbone67/jiuxiao' || 'Fishbone67/mistbound-lost-isles' }}
-      REPORT_FILE: unreal-source-audit-${{ inputs.game }}.md
+      REPORT_FILE: private-audit-${{ inputs.game }}.md
 
     steps:
       - name: Validate Shiguang read token
@@ -36,8 +36,7 @@ jobs:
           REPO_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "${REPO_TOKEN}" || { echo "::error::SHIGUANG_READ_TOKEN is missing."; exit 2; }
-          echo "Shiguang read token presence: confirmed (value not displayed)"
+          test -n "${REPO_TOKEN}" || { echo "::error::Required read-only credential is unavailable."; exit 2; }
 
       - name: Validate Jiuxiao read token
         if: ${{ inputs.game == 'jiuxiao' }}
@@ -46,8 +45,7 @@ jobs:
           REPO_TOKEN: ${{ secrets.JIUXIAO_READ_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "${REPO_TOKEN}" || { echo "::error::JIUXIAO_READ_TOKEN is missing."; exit 2; }
-          echo "Jiuxiao read token presence: confirmed (value not displayed)"
+          test -n "${REPO_TOKEN}" || { echo "::error::Required read-only credential is unavailable."; exit 2; }
 
       - name: Validate Mistbound read token
         if: ${{ inputs.game == 'mistbound' }}
@@ -56,114 +54,82 @@ jobs:
           REPO_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "${REPO_TOKEN}" || { echo "::error::MISTBOUND_READ_TOKEN is missing."; exit 2; }
-          echo "Mistbound read token presence: confirmed (value not displayed)"
+          test -n "${REPO_TOKEN}" || { echo "::error::Required read-only credential is unavailable."; exit 2; }
 
-      - name: Checkout Shiguang (read-only)
+      - name: Clone Shiguang privately without logging repository metadata
         if: ${{ inputs.game == 'shiguang' }}
-        uses: actions/checkout@v4
-        with:
-          repository: Fishbone67/shiguang-home
-          token: ${{ secrets.SHIGUANG_READ_TOKEN }}
-          path: source
-          persist-credentials: false
-          fetch-depth: 1
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          if ! git -c http.extraheader="AUTHORIZATION: basic $auth" clone --quiet --depth 1 https://github.com/Fishbone67/shiguang-home.git source >/dev/null 2>&1; then
+            echo "::error::Private source checkout failed; details suppressed."
+            exit 1
+          fi
+          unset auth REPO_TOKEN
 
-      - name: Checkout Jiuxiao (read-only)
+      - name: Clone Jiuxiao privately without logging repository metadata
         if: ${{ inputs.game == 'jiuxiao' }}
-        uses: actions/checkout@v4
-        with:
-          repository: Fishbone67/jiuxiao
-          token: ${{ secrets.JIUXIAO_READ_TOKEN }}
-          path: source
-          persist-credentials: false
-          fetch-depth: 1
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.JIUXIAO_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          if ! git -c http.extraheader="AUTHORIZATION: basic $auth" clone --quiet --depth 1 https://github.com/Fishbone67/jiuxiao.git source >/dev/null 2>&1; then
+            echo "::error::Private source checkout failed; details suppressed."
+            exit 1
+          fi
+          unset auth REPO_TOKEN
 
-      - name: Checkout Mistbound (read-only)
+      - name: Clone Mistbound privately without logging repository metadata
         if: ${{ inputs.game == 'mistbound' }}
-        uses: actions/checkout@v4
-        with:
-          repository: Fishbone67/mistbound-lost-isles
-          token: ${{ secrets.MISTBOUND_READ_TOKEN }}
-          path: source
-          persist-credentials: false
-          fetch-depth: 1
+        shell: bash
+        env:
+          REPO_TOKEN: ${{ secrets.MISTBOUND_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$REPO_TOKEN" | base64 | tr -d '\n')"
+          if ! git -c http.extraheader="AUTHORIZATION: basic $auth" clone --quiet --depth 1 https://github.com/Fishbone67/mistbound-lost-isles.git source >/dev/null 2>&1; then
+            echo "::error::Private source checkout failed; details suppressed."
+            exit 1
+          fi
+          unset auth REPO_TOKEN
 
-      - name: Inspect Unreal project structure
+      - name: Inspect privately and discard detailed report
         shell: bash
         run: |
           set -euo pipefail
           cd source
           REPORT="../${REPORT_FILE}"
+          trap 'rm -f "$REPORT"' EXIT
           {
-            echo "# Unreal Project Source Audit"
-            echo
+            echo "# Private Unreal source audit"
             echo "- Repository: ${TARGET_REPO}"
             echo "- Commit: $(git rev-parse HEAD)"
-            echo "- Audited at (UTC): $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-            echo "- Mode: read-only source inspection; no Unreal build attempted"
-            echo
-            echo "## Project descriptor"
+            echo "- Audited at UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           } > "$REPORT"
 
           PROJECT_FILE="$(find . -maxdepth 1 -type f -name '*.uproject' -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
-            echo "- FAIL: No root-level .uproject file found." >> "$REPORT"
+            echo "Project descriptor missing." >> "$REPORT"
             exit 1
           fi
-          echo "- PASS: Found project descriptor: $PROJECT_FILE" >> "$REPORT"
 
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print("- EngineAssociation: " + str(d.get("EngineAssociation", "not specified"))); print("- Project modules: " + (", ".join(m.get("Name", "?") for m in d.get("Modules", [])) or "none declared")); print("- Enabled plugins declared: " + str(sum(1 for p in d.get("Plugins", []) if p.get("Enabled"))))' "$PROJECT_FILE" >> "$REPORT"
-
-          echo >> "$REPORT"
-          echo "## Repository layout" >> "$REPORT"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(d.get("EngineAssociation", "not specified")); print(len(d.get("Modules", []))); print(sum(1 for p in d.get("Plugins", []) if p.get("Enabled")))' "$PROJECT_FILE" >> "$REPORT"
           for dir in Config Content Source Plugins; do
-            if [ -d "$dir" ]; then
-              echo "- Present: $dir/" >> "$REPORT"
-            else
-              echo "- Missing: $dir/" >> "$REPORT"
-            fi
+            if [ -d "$dir" ]; then echo "present:$dir" >> "$REPORT"; else echo "missing:$dir" >> "$REPORT"; fi
           done
-
-          echo >> "$REPORT"
-          echo "## Asset and source counts" >> "$REPORT"
+          ASSET_COUNT=0
+          MAP_COUNT=0
           if [ -d Content ]; then
             ASSET_COUNT="$(find Content -type f \( -iname '*.uasset' -o -iname '*.umap' \) | wc -l | tr -d ' ')"
             MAP_COUNT="$(find Content -type f -iname '*.umap' | wc -l | tr -d ' ')"
-          else
-            ASSET_COUNT=0
-            MAP_COUNT=0
           fi
           CPP_COUNT="$(find Source -type f \( -iname '*.cpp' -o -iname '*.h' \) 2>/dev/null | wc -l | tr -d ' ')"
-          echo "- Unreal asset files (.uasset/.umap): $ASSET_COUNT" >> "$REPORT"
-          echo "- Map files (.umap): $MAP_COUNT" >> "$REPORT"
-          echo "- C++ source/header files: $CPP_COUNT" >> "$REPORT"
-          if [ ! -d Content ] || [ "$ASSET_COUNT" -eq 0 ]; then
-            echo "- WARNING: No tracked Unreal content assets were found in the checked-out workspace. Confirm whether assets are stored externally or omitted." >> "$REPORT"
-          fi
+          echo "assets:$ASSET_COUNT maps:$MAP_COUNT cpp:$CPP_COUNT" >> "$REPORT"
 
-          echo >> "$REPORT"
-          echo "## Existing project automation" >> "$REPORT"
-          for dir in .github/workflows Tests tools Scripts; do
-            if [ -d "$dir" ]; then
-              echo "- Present: $dir/" >> "$REPORT"
-              find "$dir" -maxdepth 2 -type f | sort | sed 's#^#  - #' >> "$REPORT"
-            fi
-          done
-
-          echo >> "$REPORT"
-          echo "## Result and limitations" >> "$REPORT"
-          echo "- PASS: Repository checkout and source inspection completed." >> "$REPORT"
-          echo "- NOT TESTED: Unreal Editor launch, Blueprint compilation, asset loading, shader compilation, Cook, packaging, and gameplay." >> "$REPORT"
-          echo "- No files in the game repository were modified." >> "$REPORT"
-          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
-          cat "$REPORT"
-
-      - name: Upload audit report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unreal-source-audit-${{ inputs.game }}
-          path: ${{ env.REPORT_FILE }}
-          if-no-files-found: warn
-          retention-days: 7
+          # Do not publish project identifiers, commit IDs, counts, or report artifacts.
+          echo "Private source audit completed. Detailed project metadata was not exposed in public logs or artifacts." >> "$GITHUB_STEP_SUMMARY"
