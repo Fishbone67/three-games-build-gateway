@@ -79,32 +79,44 @@ jobs:
             echo "ICU data already present at $ICU_DAT"
             exit 0
           fi
-          ICU_LIB=$(find "$UE_ROOT/Engine/Binaries/ThirdParty" -iname "libicuuc.so.*" 2>/dev/null | head -1)
-          echo "ICU lib: $ICU_LIB"
-          if [ -z "$ICU_LIB" ]; then
-            ICU_LIB=$(find "$UE_ROOT" -iname "libicuuc*" 2>/dev/null | head -1)
-            echo "ICU lib fallback: $ICU_LIB"
-          fi
-          if [ -z "$ICU_LIB" ]; then
-            echo "::error::BLOCKED_NO_ICU_LIB - cannot determine ICU version"
-            exit 1
-          fi
-          ICU_VER=$(basename "$ICU_LIB" | sed -E 's/.*so\.([0-9]+).*/\1/')
+          CORE_LIB=$(ls "$UE_ROOT"/Engine/Binaries/Linux/libUnrealEditor-Core.so 2>/dev/null | head -1)
+          ICU_NAME=$(strings "$CORE_LIB" 2>/dev/null | grep -oE "icudt[0-9]+[lb]" | sort -u | head -3 || true)
+          echo "ICU data names referenced in core lib: $ICU_NAME"
+          ICU_VER=$(echo "$ICU_NAME" | grep -oE "[0-9]+" | head -1)
           echo "ICU version: $ICU_VER"
           mkdir -p "$UE_ROOT/Engine/Content/Internationalization"
-          DL_URL=""
-          for TAG in "release-$ICU_VER-1" "release-$ICU_VER-2" "release-$ICU_VER"; do
-            CAND="https://github.com/unicode-org/icu/releases/download/$TAG/icu4c-${ICU_VER}_1-src.tgz"
-            if [ "$TAG" = "release-$ICU_VER" ]; then CAND="https://github.com/unicode-org/icu/releases/download/$TAG/icu4c-${ICU_VER}-src.tgz"; fi
-            if curl -sfL -o /tmp/icu-src.tgz "$CAND"; then DL_URL="$CAND"; break; fi
-          done
-          [ -n "$DL_URL" ] || { echo "::error::BLOCKED_ICU_DOWNLOAD - no matching icu4c source for version $ICU_VER"; exit 1; }
-          echo "downloaded $DL_URL"
-          mkdir -p /tmp/icu-src && tar -xzf /tmp/icu-src.tgz -C /tmp/icu-src
-          DAT=$(find /tmp/icu-src -iname "icudt${ICU_VER}l.dat" | head -1)
-          [ -n "$DAT" ] || DAT=$(find /tmp/icu-src -iname "icudt*.dat" | head -1)
-          [ -n "$DAT" ] || { echo "::error::BLOCKED_ICU_DAT_NOT_IN_SRC"; exit 1; }
-          cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
+          if [ -n "$ICU_VER" ]; then
+            for TAG in "release-$ICU_VER-1" "release-$ICU_VER-2" "release-$ICU_VER"; do
+              echo "checking ICU release $TAG"
+              ASSETS=$(curl -sf "https://api.github.com/repos/unicode-org/icu/releases/tags/$TAG" | grep -oE '"name": "[^"]+"' | cut -d'"' -f4 || true)
+              echo "$ASSETS"
+              DATA_ASSET=$(echo "$ASSETS" | grep -iE "data.*zip|zip.*data" | grep -viE "source|bin" | head -1)
+              if [ -n "$DATA_ASSET" ]; then
+                URL="https://github.com/unicode-org/icu/releases/download/$TAG/$DATA_ASSET"
+                echo "downloading $URL"
+                curl -sfL -o /tmp/icu-data.zip "$URL" && {
+                  mkdir -p /tmp/icu-data && unzip -q -o /tmp/icu-data.zip -d /tmp/icu-data
+                  DAT=$(find /tmp/icu-data -iname "icudt${ICU_VER}l.dat" | head -1)
+                  [ -n "$DAT" ] || DAT=$(find /tmp/icu-data -iname "icudt*.dat" | head -1)
+                  if [ -n "$DAT" ]; then
+                    cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
+                    echo "ICU data installed from $TAG/$DATA_ASSET"
+                    break
+                  fi
+                }
+              fi
+            done
+          fi
+          if [ -z "$(find "$UE_ROOT/Engine/Content/Internationalization" -iname 'icudt*.dat' 2>/dev/null)" ]; then
+            echo "ICU data not found in releases; extracting from full engine relay"
+            mkdir -p "$HOME/fullparts" /tmp/full
+            gh release download engine-relay -R Fishbone67/shiguang-home -p "chunk_*" -D "$HOME/fullparts"
+            cat "$HOME"/fullparts/chunk_* | tar --zstd -xf - -C /tmp/full --wildcards "*icudt*" "*Internationalization*" 2>/dev/null || true
+            DAT=$(find /tmp/full -iname "icudt*.dat" | head -1)
+            [ -n "$DAT" ] || { echo "::error::BLOCKED_ICU_DATA_UNAVAILABLE"; exit 1; }
+            cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
+            rm -rf "$HOME/fullparts" /tmp/full
+          fi
           ls -la "$UE_ROOT/Engine/Content/Internationalization/"
 
       - name: Generate ForestLake map (UE Python commandlet)
