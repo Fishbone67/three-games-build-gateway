@@ -68,3 +68,8 @@ jobs:
             && echo "vault_store=ok" || { echo "vault_store=failed"; exit 1; }
           if [ "$EXIT" = "0" ]; then echo "Private build check completed. Details are stored in the private project vault."
           else echo "Private build check failed. Details are stored in the private project vault."; fi
+      - name: Reflect real build result
+        if: always()
+        run: |
+          EXIT="${{ steps.build.outputs.exit_code || '999' }}"
+          if [ "$EXIT" != "0" ]; then echo "::error::BUILD_FAILED_EXIT_${EXIT}"; exit 1; fi
