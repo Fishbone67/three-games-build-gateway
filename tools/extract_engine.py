@@ -82,7 +82,7 @@ def included(name):
         if rest.split("/")[0] == "CEF3":
             return False
         low = rest.lower()
-        return "/linux" in low or low.startswith("dotnet/") or "/dotnet" in low
+        return "/linux" in low or "/unix/" in low or low.startswith("dotnet/") or "/dotnet" in low
     return False
 
 # ---- ranged chunk reader ----------------------------------------------------
