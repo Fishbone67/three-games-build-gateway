@@ -42,6 +42,8 @@ def included(name):
             return True  # plugin descriptors — always, any depth
         # variable-depth plugin trees: locate the marker segment
         for i, s in enumerate(seg):
+            if s == "Sdks":
+                return True  # plugin bundled SDK libs/includes (Oodle etc.)
             if s in ("Source", "Config", "Intermediate"):
                 return not name.endswith(".o")
             if s == "Binaries":
