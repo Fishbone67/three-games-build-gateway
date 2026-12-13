@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compile-mistbound
+  group: compile-jiuxiao
   cancel-in-progress: false
 
 jobs:
@@ -29,16 +29,22 @@ jobs:
           token: ${{ secrets.JIUXIAO_READ_TOKEN }}
           path: project
 
-      - name: Download and extract lean engine
+      - name: Align engine version (project declares 5.9, engine is 5.4.4)
+        run: |
+          sed -i 's/"EngineAssociation": "5.9"/"EngineAssociation": "5.4"/' project/Jiuxiao.uproject
+          grep -o '"EngineAssociation": "[^"]*"' project/Jiuxiao.uproject
+
+      - name: Stream-extract UE 5.4.4 engine (compile-essential only)
         env:
           GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+          ENGINE_REPO: Fishbone67/shiguang-home
+          ENGINE_RELEASE: engine-relay-544
+          ENGINE_CHUNK_PREFIX: e54_
         run: |
-          command -v zstd >/dev/null 2>&1 || sudo apt-get install -y -qq zstd
-          mkdir -p "$HOME/leanparts"
-          gh release download engine-relay -R Fishbone67/shiguang-home -p "engine-lean.tar.zst.part-*" -D "$HOME/leanparts"
-          cat "$HOME"/leanparts/engine-lean.tar.zst.part-* | tar --zstd -xf - -C "$HOME"
-          rm -rf "$HOME/leanparts"
+          python3 tools/extract_engine.py --dest "$HOME/UE5"
+          du -sh "$HOME/UE5" || true
           test -f "$HOME/UE5/Engine/Build/BatchFiles/Linux/Build.sh" || { echo "::error::ENGINE_EXTRACT_FAILED"; exit 1; }
+          df -h / | tail -1
 
       - name: Compile (headless C++)
         id: build
