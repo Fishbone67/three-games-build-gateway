@@ -115,23 +115,25 @@ jobs:
             cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/icudt${ICU_VER}l.dat" 2>/dev/null || cp "$DAT" "$UE_ROOT/Engine/Content/Internationalization/"
             rm -rf "$HOME/fullparts" /tmp/full
           fi
-          # hedges: engine ICU fork may build the name without extension; also offer project content dir (checked first by UE)
+          # hedges: Epic ICU fork uses tree mode <datadir>/icudt78l/<item> (confirmed via strace run 49127067417);
+          # provide BOTH the .dat package and the extracted tree in both content dirs UE probes
           ICU_DIR="$UE_ROOT/Engine/Content/Internationalization"
-          for f in "$ICU_DIR"/icudt*.dat; do
-            [ -e "$f" ] || continue
-            base=$(basename "$f" .dat)
-            cp -n "$f" "$ICU_DIR/$base" 2>/dev/null || true
-            mkdir -p project/Content/Internationalization
-            cp -n "$f" "project/Content/Internationalization/$base.dat" 2>/dev/null || true
-            cp -n "$f" "project/Content/Internationalization/$base" 2>/dev/null || true
-          done
+          PROJ_ICU_DIR=project/Content/Internationalization
+          mkdir -p "$ICU_DIR" "$PROJ_ICU_DIR"
+          DAT_FILE=$(find "$ICU_DIR" -iname "icudt*.dat" | head -1)
+          [ -n "$DAT_FILE" ] || { echo "::error::BLOCKED_ICU_DATA_UNAVAILABLE"; exit 1; }
+          ICU_PKG=$(basename "$DAT_FILE" .dat)
+          echo "ICU package: $ICU_PKG from $DAT_FILE"
+          rm -f "$ICU_DIR/$ICU_PKG" "$PROJ_ICU_DIR/$ICU_PKG" "$PROJ_ICU_DIR/$ICU_PKG.dat"
+          echo "IiIiRXh0cmFjdCBhbiBJQ1UgLmRhdCBwYWNrYWdlIGludG8gYSB0cmVlIGRpcmVjdG9yeSAoaWN1ZHRYWGwvPGl0ZW0+LmljdSkuCgpGb3JtYXQgKGZyb20gaWN1NGMgdG9vbHMvdG9vbHV0aWwvcGFja2FnZS5jcHApOgogIC0gRGF0YUhlYWRlciBhdCBvZmZzZXQgMDsgZmlyc3QgdWludDE2IChMRSBmb3IgJ2wnIGRhdGEpIGlzIGhlYWRlclNpemUKICAtIGFmdGVyIGhlYWRlcjogaW50MzIgaXRlbUNvdW50CiAgLSBUT0M6IGl0ZW1Db3VudCAqICh1aW50MzIgbmFtZU9mZnNldCwgdWludDMyIGRhdGFPZmZzZXQpLCBvZmZzZXRzIHJlbGF0aXZlIHRvIGhlYWRlciBlbmQKICAtIHN0cmluZ3MgYXJlYSBhdCBoZWFkZXJFbmQgKyA0ICsgOCppdGVtQ291bnQ6IE5VTC1zZXBhcmF0ZWQgaXRlbSBuYW1lcwogIC0gaXRlbSBpIGRhdGEgYXQgaGVhZGVyRW5kICsgZGF0YU9mZnNldFtpXTsgbGVuZ3RoID0gbmV4dCBvZmZzZXQgLSB0aGlzIG9mZnNldCAobGFzdDogRU9GKQpOZXctc3R5bGUgVE9DIG5hbWVzIGxvb2sgbGlrZSAiaWN1ZHQ3OGwvY252YWxpYXMuaWN1IiBvciAiaWN1ZHQ3OGwvY29sbC96aC5pY3UiLgoiIiIKaW1wb3J0IG9zCmltcG9ydCBzdHJ1Y3QKaW1wb3J0IHN5cwoKCmRlZiBleHRyYWN0KGRhdF9wYXRoOiBzdHIsIG91dF9yb290OiBzdHIpIC0+IGludDoKICAgIHdpdGggb3BlbihkYXRfcGF0aCwgInJiIikgYXMgZjoKICAgICAgICBkYXRhID0gZi5yZWFkKCkKICAgIGhlYWRlcl9zaXplID0gc3RydWN0LnVucGFja19mcm9tKCI8SCIsIGRhdGEsIDApWzBdCiAgICBtYWdpYzEgPSBzdHJ1Y3QudW5wYWNrX2Zyb20oIjxIIiwgZGF0YSwgMilbMF0KICAgIGlmIG5vdCAoMTYgPD0gaGVhZGVyX3NpemUgPD0gMTAyNCkgb3IgbWFnaWMxICE9IDB4MjdEQToKICAgICAgICByYWlzZSBSdW50aW1lRXJyb3IoCiAgICAgICAgICAgICJCQURfREFUX0hFQURFUiBzaXplPSVkIG1hZ2ljMT0weCUwNHgiICUgKGhlYWRlcl9zaXplLCBtYWdpYzEpCiAgICAgICAgKQogICAgYmFzZSA9IGhlYWRlcl9zaXplCiAgICAoaXRlbV9jb3VudCwpID0gc3RydWN0LnVucGFja19mcm9tKCI8aSIsIGRhdGEsIGJhc2UpCiAgICBpZiBpdGVtX2NvdW50IDw9IDAgb3IgaXRlbV9jb3VudCA+IDEwMDAwMDoKICAgICAgICByYWlzZSBSdW50aW1lRXJyb3IoIkJBRF9JVEVNX0NPVU5UICVkIiAlIGl0ZW1fY291bnQpCiAgICB0b2Nfb2ZmID0gYmFzZSArIDQKICAgIHN0cmluZ3Nfb2ZmID0gdG9jX29mZiArIDggKiBpdGVtX2NvdW50CiAgICBlbnRyaWVzID0gW10KICAgIGZvciBpIGluIHJhbmdlKGl0ZW1fY291bnQpOgogICAgICAgIG5hbWVfb2ZmLCBkYXRhX29mZiA9IHN0cnVjdC51bnBhY2tfZnJvbSgiPElJIiwgZGF0YSwgdG9jX29mZiArIDggKiBpKQogICAgICAgIGVudHJpZXMuYXBwZW5kKChuYW1lX29mZiwgZGF0YV9vZmYpKQogICAgY291bnQgPSAwCiAgICBmb3IgaSwgKG5hbWVfb2ZmLCBkYXRhX29mZikgaW4gZW51bWVyYXRlKGVudHJpZXMpOgogICAgICAgIGVuZCA9IGRhdGEuZmluZChiIlx4MDAiLCBiYXNlICsgbmFtZV9vZmYpCiAgICAgICAgbmFtZSA9IGRhdGFbYmFzZSArIG5hbWVfb2ZmIDogZW5kXS5kZWNvZGUoImFzY2lpIikKICAgICAgICBpdGVtX3N0YXJ0ID0gYmFzZSArIGRhdGFfb2ZmCiAgICAgICAgaWYgaSArIDEgPCBpdGVtX2NvdW50OgogICAgICAgICAgICBpdGVtX2VuZCA9IGJhc2UgKyBlbnRyaWVzW2kgKyAxXVsxXQogICAgICAgIGVsc2U6CiAgICAgICAgICAgIGl0ZW1fZW5kID0gbGVuKGRhdGEpCiAgICAgICAgcmVsID0gbmFtZQogICAgICAgIGZvciBzZXAgaW4gKCJpY3VkdDc4bC8iLCAiaWN1ZHQ3OGxfIik6CiAgICAgICAgICAgIGlmIHJlbC5zdGFydHN3aXRoKHNlcCk6CiAgICAgICAgICAgICAgICByZWwgPSByZWxbbGVuKHNlcCkgOl0KICAgICAgICByZWwgPSByZWwucmVwbGFjZSgiaWN1ZHQ3OGwvIiwgIiIpCiAgICAgICAgaWYgbm90IHJlbDoKICAgICAgICAgICAgcmFpc2UgUnVudGltZUVycm9yKCJCQURfSVRFTV9OQU1FICVyIiAlIG5hbWUpCiAgICAgICAgb3V0X3BhdGggPSBvcy5wYXRoLmpvaW4ob3V0X3Jvb3QsIHJlbCkKICAgICAgICBvcy5tYWtlZGlycyhvcy5wYXRoLmRpcm5hbWUob3V0X3BhdGgpLCBleGlzdF9vaz1UcnVlKQogICAgICAgIHdpdGggb3BlbihvdXRfcGF0aCwgIndiIikgYXMgb3V0OgogICAgICAgICAgICBvdXQud3JpdGUoZGF0YVtpdGVtX3N0YXJ0Oml0ZW1fZW5kXSkKICAgICAgICBjb3VudCArPSAxCiAgICByZXR1cm4gY291bnQKCgppZiBfX25hbWVfXyA9PSAiX19tYWluX18iOgogICAgbiA9IGV4dHJhY3Qoc3lzLmFyZ3ZbMV0sIHN5cy5hcmd2WzJdKQogICAgcHJpbnQoIkVYVFJBQ1RFRF9JVEVNUyAlZCIgJSBuKQo=" | base64 -d > extract_icu_tree.py
+          python3 extract_icu_tree.py "$DAT_FILE" "$ICU_DIR/$ICU_PKG" || { echo "::error::ICU_TREE_EXTRACT_FAILED"; exit 1; }
+          cp -r "$ICU_DIR/$ICU_PKG" "$PROJ_ICU_DIR/$ICU_PKG"
+          cp "$DAT_FILE" "$PROJ_ICU_DIR/"
           echo "## ICU data verification"
-          ls -la "$ICU_DIR" project/Content/Internationalization 2>/dev/null
-          for f in "$ICU_DIR"/icudt*; do
-            [ -e "$f" ] || continue
-            echo "--- $f"
-            md5sum "$f"
-            xxd -l 32 "$f"
+          echo "tree items: $(find "$ICU_DIR/$ICU_PKG" -type f | wc -l)"
+          ls -la "$ICU_DIR" "$ICU_DIR/$ICU_PKG" | head -15
+          for f in "$ICU_DIR/$ICU_PKG/cnvalias.icu" "$ICU_DIR/$ICU_PKG/icustdnew.icu" "$ICU_DIR/$ICU_PKG/localedata.icu"; do
+            [ -e "$f" ] && { echo "--- $f"; od -A x -t x1z -v "$f" | head -2; }
           done
           # is ICU data statically embedded in the core lib?
           CORE_LIB=$(ls "$UE_ROOT"/Engine/Binaries/Linux/libUnrealEditor-Core.so 2>/dev/null | head -1)
