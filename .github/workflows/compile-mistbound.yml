@@ -35,7 +35,7 @@ jobs:
         run: |
           command -v zstd >/dev/null 2>&1 || sudo apt-get install -y -qq zstd
           mkdir -p "$HOME/leanparts"
-          gh release download engine-relay -R Fishbone67/mistbound-lost-isles -p "engine-lean.tar.zst.part-*" -D "$HOME/leanparts"
+          gh release download engine-relay -R Fishbone67/shiguang-home -p "engine-lean.tar.zst.part-*" -D "$HOME/leanparts"
           cat "$HOME"/leanparts/engine-lean.tar.zst.part-* | tar --zstd -xf - -C "$HOME"
           rm -rf "$HOME/leanparts"
           test -f "$HOME/UE5/Engine/Build/BatchFiles/Linux/Build.sh" || { echo "::error::ENGINE_EXTRACT_FAILED"; exit 1; }
