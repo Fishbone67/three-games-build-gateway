@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/**"
+      - "reports/**"
   workflow_dispatch:
 
 permissions:
@@ -14,8 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout gateway repository
+      - name: Checkout public gateway
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Parse workflow YAML files
         shell: bash
@@ -23,7 +26,7 @@ jobs:
           set -euo pipefail
           ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").sort.each { |file| YAML.parse_file(file); puts "YAML syntax OK: #{file}" }'
 
-      - name: Verify source-audit workflow safety settings
+      - name: Verify private source audit does not publish metadata
         shell: bash
         run: |
           set -euo pipefail
@@ -31,9 +34,9 @@ jobs:
           test -f "$file"
           grep -q 'workflow_dispatch:' "$file"
           grep -q 'contents: read' "$file"
-          grep -q 'persist-credentials: false' "$file"
-          grep -q 'SHIGUANG_READ_TOKEN' "$file"
-          grep -q 'JIUXIAO_READ_TOKEN' "$file"
-          grep -q 'MISTBOUND_READ_TOKEN' "$file"
+          grep -q 'git -c http.extraheader=' "$file"
+          grep -q 'clone --quiet --depth 1' "$file"
+          grep -q 'Detailed project metadata was not exposed' "$file"
+          ! grep -Eq 'actions/checkout@|upload-artifact@|cat "\$REPORT"|GITHUB_STEP_SUMMARY.*REPORT' "$file"
           ! grep -Eq 'schedule:|contents: write|pull-requests: write' "$file"
-          echo "Read-only/manual-trigger safety checks passed."
+          echo "Private audit metadata suppression checks passed."
