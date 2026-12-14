@@ -83,6 +83,14 @@ def included(name):
             return False
         low = rest.lower()
         return "/linux" in low or "/unix/" in low or low.startswith("dotnet/") or "/dotnet" in low
+    # ICU internationalization data (icudt53l/*.res, ~115MB) — the editor
+    # segfaults in FInternationalization ctor at startup without it, and
+    # commandlets abort with BLOCKED_ICU_DATA_UNAVAILABLE.
+    if name.startswith("Engine/Content/Internationalization/"):
+        return True
+    # BasicShapes starter assets needed by editor startup / commandlet maps.
+    if name.startswith("Engine/Content/BasicShapes/"):
+        return True
     return False
 
 # ---- ranged chunk reader ----------------------------------------------------
