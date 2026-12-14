@@ -31,10 +31,23 @@ jobs:
           token: ${{ secrets.JIUXIAO_READ_TOKEN }}
           path: project
 
-      - name: Align engine version (project declares 5.9, engine is 5.4.4)
+      - name: Align project configs to engine 5.4.4 (project declares 5.9)
         run: |
           sed -i 's/"EngineAssociation": "5.9"/"EngineAssociation": "5.4"/' project/Jiuxiao.uproject
           grep -o '"EngineAssociation": "[^"]*"' project/Jiuxiao.uproject
+          # 5.9 renamed EProjectPackagingBuildConfigurations entries PPBC_* -> PPB_*;
+          # 5.4 config import fails on the new name (LoadConfig error, commandlet exit 1)
+          sed -i 's/BuildConfiguration=PPB_Development/BuildConfiguration=PPBC_Development/' project/Config/DefaultGame.ini
+          # ProjectID placeholder contains non-hex characters -> invalid FGuid import
+          # (LoadConfig error); synthesize a valid GUID for this CI checkout only.
+          python3 - <<'PY'
+          import re, uuid, pathlib
+          p = pathlib.Path("project/Config/DefaultGame.ini")
+          t = p.read_text()
+          t = re.sub(r"ProjectID=.*", f"ProjectID={uuid.uuid4()}", t, count=1)
+          p.write_text(t)
+          PY
+          grep -n "BuildConfiguration\|ProjectID" project/Config/DefaultGame.ini
 
       - name: Stream-extract UE 5.4.4 engine (compile-essential only)
         env:
