@@ -44,7 +44,7 @@ jobs:
           import re, uuid, pathlib
           p = pathlib.Path("project/Config/DefaultGame.ini")
           t = p.read_text()
-          t = re.sub(r"ProjectID=.*", f"ProjectID={uuid.uuid4()}", t, count=1)
+          t = re.sub(r"ProjectID=.*", f"ProjectID={uuid.uuid4().hex}", t, count=1)
           p.write_text(t)
           PY
           grep -n "BuildConfiguration\|ProjectID" project/Config/DefaultGame.ini
