@@ -1,4 +1,4 @@
-name: Private Build Check - Mistbound
+name: Private Build Check - Job A
 
 on:
   workflow_dispatch:
