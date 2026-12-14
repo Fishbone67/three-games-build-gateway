@@ -60,6 +60,29 @@ jobs:
           echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
           echo "captured_exit=$EXIT"
 
+      - name: Editor headless startup check (nullrhi)
+        id: editor
+        if: steps.build.outputs.exit_code == '0'
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          if [ ! -f "$EDITOR" ]; then echo "editor_exit=127" >> "$GITHUB_OUTPUT"; echo "UnrealEditor-Cmd not present in extracted engine"; exit 0; fi
+          chmod +x "$EDITOR" || true
+          set +e
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/Jiuxiao.uproject" -run=ResavePackages -nullrhi -unattended -nosplash -stdout > editor.log 2>&1
+          EXIT=$?
+          set -e
+          echo "editor_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "editor_exit=$EXIT"
+          tail -30 editor.log || true
+
+      - name: Map asset inventory
+        if: steps.build.outputs.exit_code == '0'
+        run: |
+          find project -name "*.umap" -not -path "*/Intermediate/*" -not -path "*/Binaries/*" > maplist.txt || true
+          echo "umap_count=$(wc -l < maplist.txt)"
+          cat maplist.txt || true
+
       - name: Store private log in vault
         if: always()
         env:
@@ -69,6 +92,7 @@ jobs:
           [ -f build.log ] || echo "build step skipped, see earlier failure" > build.log
           DATE=$(date -u +%Y-%m-%d)
           DEST="PRIVATE_BUILDS/JIUXIAO/${DATE}/run-${{ github.run_number }}-exit${EXIT}.log"
+          if [ -f editor.log ]; then { echo "=== build.log ==="; cat build.log; echo; echo "=== editor.log (tail 200) ==="; tail -200 editor.log; echo; echo "=== maplist ==="; cat maplist.txt 2>/dev/null || true; } > combined.log; cp combined.log build.log; fi
           B64=$(base64 -w0 build.log)
           SHA=$(gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" -q .sha 2>/dev/null || true)
           ARGS=(-X PUT -H "Accept: application/vnd.github+json" -f message="build log run ${{ github.run_number }}" -f content="$B64" -f branch=main)
@@ -82,3 +106,6 @@ jobs:
         run: |
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
           if [ "$EXIT" != "0" ]; then echo "::error::BUILD_FAILED_EXIT_${EXIT}"; exit 1; fi
+          EDITOR_EXIT="${{ steps.editor.outputs.editor_exit || 'skipped' }}"
+          if [ "$EDITOR_EXIT" != "0" ] && [ "$EDITOR_EXIT" != "skipped" ]; then echo "::error::EDITOR_STARTUP_FAILED_EXIT_${EDITOR_EXIT}"; exit 1; fi
+          echo "build=ok editor_startup_exit=${EDITOR_EXIT}"
