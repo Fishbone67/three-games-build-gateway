@@ -31,6 +31,14 @@ jobs:
           token: ${{ secrets.MISTBOUND_READ_TOKEN }}
           path: project
 
+      - name: Align engine version (project declares 5.9, engine is 5.4.4)
+        run: |
+          UPROJECT=$(ls project/*.uproject)
+          sed -i 's/"EngineAssociation": "5.9"/"EngineAssociation": "5.4"/' "$UPROJECT"
+          grep -o '"EngineAssociation": "[^"]*"' "$UPROJECT"
+          find project/Source -name '*.Target.cs' -exec sed -i -e 's/BuildSettingsVersion\.V8/BuildSettingsVersion.Latest/' -e 's/EngineIncludeOrderVersion\.Unreal5_9/EngineIncludeOrderVersion.Latest/' {} +
+          grep -rn 'BuildSettingsVersion\|EngineIncludeOrderVersion' project/Source --include='*.Target.cs' || true
+
       - name: Stream-extract UE 5.4.4 engine (compile-essential only)
         env:
           GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
