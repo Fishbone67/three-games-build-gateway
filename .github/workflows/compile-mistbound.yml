@@ -79,6 +79,12 @@ jobs:
           echo "gen_exit=$EXIT"
           echo "--- module load diagnostics ---"
           ls -la project/Binaries/Linux/ 2>/dev/null | head -10 || true
+          echo "--- UnrealEditor.modules content ---"
+          cat project/Binaries/Linux/UnrealEditor.modules 2>/dev/null || true
+          echo "--- symbol check: AMQuestManager in runtime .so ---"
+          strings project/Binaries/Linux/libUnrealEditor-MistboundLostIsles.so 2>/dev/null | grep -c "AMQuestManager" || echo "ZERO AMQuestManager strings"
+          strings project/Binaries/Linux/libUnrealEditor-MistboundLostIsles.so 2>/dev/null | grep -c "MInteractableActor" || echo "ZERO MInteractableActor strings"
+          nm -D project/Binaries/Linux/libUnrealEditor-MistboundLostIsles.so 2>/dev/null | grep -i "questmanager" | head -5 || echo "no questmanager dynamic symbols"
           for so in project/Binaries/Linux/libUnrealEditor-MistboundLostIsles*.so; do [ -f "$so" ] && { echo "deps of $so:"; ldd "$so" 2>/dev/null | grep -E "not found" | head -10 || echo "  all deps resolved"; }; done || true
           grep -E "LogModuleManager|LogStreaming|Failed to load|dlopen|cannot open shared|Loading module|Project module|LogTargetPlatformManager: Display: Loaded TargetPlatform 'Linux'" genmap.log | head -40 || true
           grep -cE "LogModuleManager" genmap.log || true
