@@ -72,12 +72,14 @@ jobs:
           if [ ! -f "$EDITOR" ]; then echo "gen_exit=127" >> "$GITHUB_OUTPUT"; echo "UnrealEditor-Cmd not present in extracted engine"; exit 0; fi
           chmod +x "$EDITOR" || true
           set +e
-          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=ShForestLake -nullrhi -unattended -nosplash -stdout > genmap.log 2>&1
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=pythonscript -script="$GITHUB_WORKSPACE/project/Scripts/gen_shiguang.py" -nullrhi -unattended -nosplash -stdout > genmap.log 2>&1
           EXIT=$?
           set -e
           echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
           echo "gen_exit=$EXIT"
-          grep -E "ShForestLake" genmap.log | tail -10 || true
+          UMAP_FILE="$GITHUB_WORKSPACE/project/Content/Maps/ForestLake.umap"
+          if [ ! -f "$UMAP_FILE" ]; then echo "::error::MAP_GEN_FAILED_EXIT_${EXIT} (no ForestLake.umap on disk)"; echo "gen_exit=1" >> "$GITHUB_OUTPUT"; exit 1; fi
+          echo "map_file_ok=$(stat -c%s "$UMAP_FILE") bytes"
 
       - name: Map load smoke test (ResavePackages)
         id: verifymap
