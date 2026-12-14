@@ -77,6 +77,9 @@ jobs:
           set -e
           echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
           echo "gen_exit=$EXIT"
+          echo "--- module load diagnostics ---"
+          grep -E "LogModuleManager|LogStreaming|Failed to load|dlopen|cannot open shared|Loading module|Project module|LogTargetPlatformManager: Display: Loaded TargetPlatform 'Linux'" genmap.log | head -40 || true
+          grep -cE "LogModuleManager" genmap.log || true
           UMAP_FILE="$GITHUB_WORKSPACE/project/Content/Maps/StartingIsle.umap"
           if [ ! -f "$UMAP_FILE" ]; then echo "::error::MAP_GEN_FAILED_EXIT_${EXIT} (no StartingIsle.umap on disk)"; echo "gen_exit=1" >> "$GITHUB_OUTPUT"; exit 1; fi
           echo "map_file_ok=$(stat -c%s "$UMAP_FILE") bytes"
@@ -111,7 +114,7 @@ jobs:
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
           DATE=$(date -u +%Y-%m-%d)
           DEST="PRIVATE_BUILDS/MISTBOUND/${DATE}/run-${{ github.run_number }}-exit${EXIT}.log"
-          if [ -f genmap.log ] || [ -f verifymap.log ]; then { echo "=== build.log (tail 100) ==="; tail -100 build.log; echo; echo "=== genmap.log (tail 120) ==="; tail -120 genmap.log 2>/dev/null || true; echo; echo "=== verifymap.log (tail 120) ==="; tail -120 verifymap.log 2>/dev/null || true; echo; echo "=== maplist ==="; cat maplist.txt 2>/dev/null || true; } > combined.log; cp combined.log build.log; fi
+          if [ -f genmap.log ] || [ -f verifymap.log ]; then { echo "=== build.log (tail 100) ==="; tail -100 build.log; echo; echo "=== genmap.log (tail 400) ==="; tail -400 genmap.log 2>/dev/null || true; echo; echo "=== verifymap.log (tail 120) ==="; tail -120 verifymap.log 2>/dev/null || true; echo; echo "=== maplist ==="; cat maplist.txt 2>/dev/null || true; } > combined.log; cp combined.log build.log; fi
           B64=$(base64 -w0 build.log)
           SHA=$(gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" -q .sha 2>/dev/null || true)
           ARGS=(-X PUT -H "Accept: application/vnd.github+json" -f message="build log run ${{ github.run_number }}" -f content="$B64" -f branch=main)
