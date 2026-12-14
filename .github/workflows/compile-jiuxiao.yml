@@ -73,6 +73,41 @@ jobs:
           echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
           echo "captured_exit=$EXIT"
 
+      - name: Generate main map (headless editor python)
+        id: mapgen
+        if: steps.build.outputs.exit_code == '0'
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          if [ ! -f "$EDITOR" ]; then echo "::error::EDITOR_NOT_PRESENT"; exit 1; fi
+          chmod +x "$EDITOR" || true
+          set +e
+          timeout 600 "$EDITOR" "$GITHUB_WORKSPACE/project/Jiuxiao.uproject" -run=pythonscript -script="$GITHUB_WORKSPACE/project/Scripts/gen_jiuxiao_main.py" -nullrhi -unattended -nosplash -stdout > mapgen.log 2>&1
+          EXIT=$?
+          set -e
+          echo "mapgen_exit=$EXIT"
+          tail -40 mapgen.log || true
+          grep -q "JIUXIAO_MAP_GEN_OK" mapgen.log || { echo "::error::MAP_GEN_FAILED_EXIT_${EXIT}"; exit 1; }
+
+      - name: Commit generated map back to project repo
+        if: steps.build.outputs.exit_code == '0'
+        env:
+          MAP_TOKEN: ${{ secrets.JIUXIAO_WRITE_TOKEN }}
+        run: |
+          UMAP=$(find project/Content -name "JiuxiaoMain.umap" 2>/dev/null | head -1)
+          if [ -z "$UMAP" ]; then echo "::warning::no JiuxiaoMain.umap generated, skipping commit-back"; exit 0; fi
+          cd project
+          git config user.email "ci@three-games.local"
+          git config user.name "three-games-ci"
+          git add Content/Maps/ 2>/dev/null || true
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "ci: add generated JiuxiaoMain.umap (gateway run ${{ github.run_number }})"
+          if [ -n "$MAP_TOKEN" ]; then
+            git push "https://x-access-token:$MAP_TOKEN@github.com/Fishbone67/jiuxiao.git" main || echo "::warning::map commit-back push failed (non-fatal)"
+          else
+            echo "::warning::JIUXIAO_WRITE_TOKEN not set, skipping map commit-back (non-fatal)"
+          fi
+
       - name: Editor headless startup check (nullrhi)
         id: editor
         if: steps.build.outputs.exit_code == '0'
@@ -95,6 +130,7 @@ jobs:
           find project -name "*.umap" -not -path "*/Intermediate/*" -not -path "*/Binaries/*" > maplist.txt || true
           echo "umap_count=$(wc -l < maplist.txt)"
           cat maplist.txt || true
+          grep -q "JiuxiaoMain.umap" maplist.txt || { echo "::error::MAIN_MAP_MISSING"; exit 1; }
 
       - name: Store private log in vault
         if: always()
