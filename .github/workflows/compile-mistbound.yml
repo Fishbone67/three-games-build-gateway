@@ -65,6 +65,7 @@ jobs:
 
       - name: Generate StartingIsle map (commandlet)
         id: genmap
+        timeout-minutes: 20
         if: steps.build.outputs.exit_code == '0'
         run: |
           UE_ROOT="$HOME/UE5"
@@ -72,7 +73,7 @@ jobs:
           if [ ! -f "$EDITOR" ]; then echo "gen_exit=127" >> "$GITHUB_OUTPUT"; echo "UnrealEditor-Cmd not present in extracted engine"; exit 0; fi
           chmod +x "$EDITOR" || true
           set +e
-          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=pythonscript -script="$GITHUB_WORKSPACE/project/Scripts/gen_mistbound.py" -nullrhi -unattended -nosplash -stdout > genmap.log 2>&1
+          timeout -k 60 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=pythonscript -script="$GITHUB_WORKSPACE/project/Scripts/gen_mistbound.py" -nullrhi -unattended -nosplash -stdout > genmap.log 2>&1
           EXIT=$?
           set -e
           echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
@@ -94,13 +95,14 @@ jobs:
 
       - name: Verify StartingIsle loads (headless smoke test)
         id: verifymap
+        timeout-minutes: 20
         if: steps.build.outputs.exit_code == '0' && steps.genmap.outputs.gen_exit == '0'
         run: |
           UE_ROOT="$HOME/UE5"
           EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
           chmod +x "$EDITOR" || true
           set +e
-          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=ResavePackages -nullrhi -unattended -nosplash -stdout > verifymap.log 2>&1
+          timeout -k 60 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=ResavePackages -nullrhi -unattended -nosplash -stdout > verifymap.log 2>&1
           EXIT=$?
           set -e
           echo "verify_exit=$EXIT" >> "$GITHUB_OUTPUT"
