@@ -44,8 +44,11 @@ def included(name):
         if "Sdks/" in name:
             return not name.endswith(".o")
         # variable-depth plugin trees: locate the marker segment
+        # Shaders: plugin modules call AddShaderSourceDirectoryMapping at
+        # startup, which checkf-asserts the mapped directory exists
+        # (ShaderCore.cpp bDirectoryExists) — e.g. GLTFExporter/Shaders.
         for i, s in enumerate(seg):
-            if s in ("Source", "Config", "Intermediate"):
+            if s in ("Source", "Config", "Intermediate", "Shaders"):
                 return not name.endswith(".o")
             if s == "Binaries":
                 nxt = seg[i+1] if i + 1 < len(seg) else ""
