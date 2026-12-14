@@ -87,7 +87,10 @@ jobs:
           set -e
           echo "mapgen_exit=$EXIT"
           tail -40 mapgen.log || true
-          grep -q "JIUXIAO_MAP_GEN_OK" mapgen.log || { echo "::error::MAP_GEN_FAILED_EXIT_${EXIT}"; exit 1; }
+          UMAP_FILE="$GITHUB_WORKSPACE/project/Content/Maps/JiuxiaoMain.umap"
+          # unreal.log() is filtered out in commandlet mode; gate on the actual .umap file instead
+          if [ ! -f "$UMAP_FILE" ]; then echo "::error::MAP_GEN_FAILED_EXIT_${EXIT} (no JiuxiaoMain.umap on disk)"; exit 1; fi
+          echo "map_file_ok=$(stat -c%s "$UMAP_FILE") bytes"
 
       - name: Commit generated map back to project repo
         if: steps.build.outputs.exit_code == '0'
