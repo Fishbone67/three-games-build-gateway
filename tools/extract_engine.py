@@ -34,6 +34,21 @@ EXCLUDE_PLUGINS = {"ChaosClothAsset", "ChaosCloth", "ChaosFleet", "ChaosMover",
     "NNERuntimeRDG", "NNERuntimeIREE", "ProceduralVegetationEditor", "TextToSpeech",
     "UAF", "Web", "AIAssistant", "Doodle", "ControlRigPhysics", "AnimationSharing",
     "AudioSynesthesia", "InterchangeTests"}
+# Plugins whose .uplugin sets EnabledByDefault:true — the engine tries to load
+# them at every startup regardless of the project, so their Linux binaries must
+# ship even when the plugin's category is excluded. Without them the editor
+# logs "Plugin 'X' failed to load because module could not be found"; for
+# EarliestPossible-phase modules (PlatformCrypto) the failed load was followed
+# by an assertion crash in QueuedThreadPoolWrapper.cpp (ReleaseWorkNoLock,
+# Work->GetRefCount()==0) ~4s after "CreateHttpThread". Full gap list derived
+# from the zip central directory (EnabledByDefault .uplugin x missing
+# Binaries/Linux), ~216 MiB uncompressed total.
+MUST_INCLUDE_PLUGINS = {"PlatformCrypto", "ChaosCloth", "AnimationSharing",
+    "PlasticSourceControl", "PluginUtils", "PropertyAccessNode",
+    "RiderSourceCodeAccess", "TraceDataFiltering", "DumpGPUServices",
+    "DatasmithContent", "GLTFExporter", "AutomationUtils", "BackChannel",
+    "ChaosEditor", "ChaosNiagara", "ChaosUserDataPT", "LocalizableMessage",
+    "StudioTelemetry", "ToolPresets", "MediaPlate", "InterchangeTests"}
 
 def included(name):
     if name.startswith("Engine/Plugins/"):
@@ -52,6 +67,8 @@ def included(name):
                 if nxt == "Linux":
                     pname = seg[i-1] if i >= 1 else ""
                     cat = seg[2] if len(seg) > 3 else ""
+                    if pname in MUST_INCLUDE_PLUGINS:
+                        return True
                     return not (cat in EXCLUDE_PLUGIN_CATS or pname in EXCLUDE_PLUGINS)
                 return False
         return len(seg) == 5  # other plugin root files (licenses, tiny); deep
