@@ -63,6 +63,44 @@ jobs:
           echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
           echo "captured_exit=$EXIT"
 
+      - name: Generate ForestLake map (commandlet)
+        id: genmap
+        if: steps.build.outputs.exit_code == '0'
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          if [ ! -f "$EDITOR" ]; then echo "gen_exit=127" >> "$GITHUB_OUTPUT"; echo "UnrealEditor-Cmd not present in extracted engine"; exit 0; fi
+          chmod +x "$EDITOR" || true
+          set +e
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=ShForestLake -nullrhi -unattended -nosplash -stdout > genmap.log 2>&1
+          EXIT=$?
+          set -e
+          echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "gen_exit=$EXIT"
+          grep -E "ShForestLake" genmap.log | tail -10 || true
+
+      - name: Map load smoke test (ResavePackages)
+        id: verifymap
+        if: steps.build.outputs.exit_code == '0' && steps.genmap.outputs.gen_exit == '0'
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          chmod +x "$EDITOR" || true
+          set +e
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/ShiguangHome.uproject" -run=ResavePackages -nullrhi -unattended -nosplash -stdout > verifymap.log 2>&1
+          EXIT=$?
+          set -e
+          echo "verify_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "verify_exit=$EXIT"
+          tail -20 verifymap.log || true
+
+      - name: Map asset inventory
+        if: steps.build.outputs.exit_code == '0'
+        run: |
+          find project -name "*.umap" -not -path "*/Intermediate/*" -not -path "*/Binaries/*" > maplist.txt || true
+          echo "umap_count=$(wc -l < maplist.txt)"
+          cat maplist.txt || true
+
       - name: Store private log in vault
         if: always()
         env:
@@ -71,6 +109,7 @@ jobs:
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
           DATE=$(date -u +%Y-%m-%d)
           DEST="PRIVATE_BUILDS/SHIGUANG/${DATE}/run-${{ github.run_number }}-exit${EXIT}.log"
+          if [ -f genmap.log ] || [ -f verifymap.log ]; then { echo "=== build.log (tail 100) ==="; tail -100 build.log; echo; echo "=== genmap.log (tail 120) ==="; tail -120 genmap.log 2>/dev/null || true; echo; echo "=== verifymap.log (tail 120) ==="; tail -120 verifymap.log 2>/dev/null || true; echo; echo "=== maplist ==="; cat maplist.txt 2>/dev/null || true; } > combined.log; cp combined.log build.log; fi
           B64=$(base64 -w0 build.log)
           SHA=$(gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" -q .sha 2>/dev/null || true)
           ARGS=(-X PUT -H "Accept: application/vnd.github+json" -f message="build log run ${{ github.run_number }}" -f content="$B64" -f branch=main)
@@ -83,4 +122,8 @@ jobs:
         if: always()
         run: |
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
+          GEN="${{ steps.genmap.outputs.gen_exit || '999' }}"
+          VER="${{ steps.verifymap.outputs.verify_exit || '999' }}"
           if [ "$EXIT" != "0" ]; then echo "::error::BUILD_FAILED_EXIT_${EXIT}"; exit 1; fi
+          if [ "$GEN" != "0" ]; then echo "::error::MAP_GEN_FAILED_EXIT_${GEN}"; exit 1; fi
+          if [ "$VER" != "0" ]; then echo "::error::MAP_VERIFY_FAILED_EXIT_${VER}"; exit 1; fi
