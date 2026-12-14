@@ -78,6 +78,8 @@ jobs:
           echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
           echo "gen_exit=$EXIT"
           echo "--- module load diagnostics ---"
+          ls -la project/Binaries/Linux/ 2>/dev/null | head -10 || true
+          for so in project/Binaries/Linux/libUnrealEditor-MistboundLostIsles*.so; do [ -f "$so" ] && { echo "deps of $so:"; ldd "$so" 2>/dev/null | grep -E "not found" | head -10 || echo "  all deps resolved"; }; done || true
           grep -E "LogModuleManager|LogStreaming|Failed to load|dlopen|cannot open shared|Loading module|Project module|LogTargetPlatformManager: Display: Loaded TargetPlatform 'Linux'" genmap.log | head -40 || true
           grep -cE "LogModuleManager" genmap.log || true
           UMAP_FILE="$GITHUB_WORKSPACE/project/Content/Maps/StartingIsle.umap"
