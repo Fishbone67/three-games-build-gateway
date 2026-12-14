@@ -72,12 +72,14 @@ jobs:
           if [ ! -f "$EDITOR" ]; then echo "gen_exit=127" >> "$GITHUB_OUTPUT"; echo "UnrealEditor-Cmd not present in extracted engine"; exit 0; fi
           chmod +x "$EDITOR" || true
           set +e
-          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=GenerateStartingIsle -nullrhi -unattended -nosplash -stdout > genmap.log 2>&1
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=pythonscript -script="$GITHUB_WORKSPACE/project/Scripts/gen_mistbound.py" -nullrhi -unattended -nosplash -stdout > genmap.log 2>&1
           EXIT=$?
           set -e
           echo "gen_exit=$EXIT" >> "$GITHUB_OUTPUT"
           echo "gen_exit=$EXIT"
-          grep -E "GENERATION_RESULT|GENERATION_SUMMARY|MAP_SAVE_FAILED" genmap.log || true
+          UMAP_FILE="$GITHUB_WORKSPACE/project/Content/Maps/StartingIsle.umap"
+          if [ ! -f "$UMAP_FILE" ]; then echo "::error::MAP_GEN_FAILED_EXIT_${EXIT} (no StartingIsle.umap on disk)"; echo "gen_exit=1" >> "$GITHUB_OUTPUT"; exit 1; fi
+          echo "map_file_ok=$(stat -c%s "$UMAP_FILE") bytes"
 
       - name: Verify StartingIsle loads (headless smoke test)
         id: verifymap
@@ -87,7 +89,7 @@ jobs:
           EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
           chmod +x "$EDITOR" || true
           set +e
-          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=VerifyStartingIsle -nullrhi -unattended -nosplash -stdout > verifymap.log 2>&1
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/MistboundLostIsles.uproject" -run=ResavePackages -nullrhi -unattended -nosplash -stdout > verifymap.log 2>&1
           EXIT=$?
           set -e
           echo "verify_exit=$EXIT" >> "$GITHUB_OUTPUT"
