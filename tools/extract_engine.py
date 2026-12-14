@@ -47,8 +47,12 @@ def included(name):
         # Shaders: plugin modules call AddShaderSourceDirectoryMapping at
         # startup, which checkf-asserts the mapped directory exists
         # (ShaderCore.cpp bDirectoryExists) — e.g. GLTFExporter/Shaders.
+        # Content: loaded-plugin module startup and CDOs reference plugin
+        # assets (MeshModelingToolset /MeshModelingToolset/Materials/
+        # M_DynamicMeshComponentVtxColor ensure at PostEngineInit); assets
+        # are loaded on demand so shipping them costs disk only.
         for i, s in enumerate(seg):
-            if s in ("Source", "Config", "Intermediate", "Shaders"):
+            if s in ("Source", "Config", "Intermediate", "Shaders", "Content"):
                 return not name.endswith(".o")
             if s == "Binaries":
                 nxt = seg[i+1] if i + 1 < len(seg) else ""
