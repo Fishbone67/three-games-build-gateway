@@ -1,0 +1,96 @@
+name: Automation Probe - Job C
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automation-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghc /opt/hostedtoolcache /usr/share/dotnet /opt/google/chrome /usr/local/share/boost /etc/mysql /etc/php /usr/share/swift /usr/lib/jvm /usr/local/lib/node_modules /opt/microsoft /opt/az /opt/pip3 /opt/vscli /usr/local/share/powershell /usr/local/aws-cli /usr/local/tools /usr/share/miniconda /usr/local/share/chromedriver /home/runner/.cache 2>/dev/null || true
+          sudo docker image prune -af > /dev/null 2>&1 || true
+          df -h / | tail -1
+
+      - uses: actions/checkout@v4
+
+      - name: Checkout private project
+        uses: actions/checkout@v4
+        with:
+          repository: Fishbone67/jiuxiao
+          ref: main
+          token: ${{ secrets.JIUXIAO_READ_TOKEN }}
+          path: project
+
+      - name: Align project configs to engine 5.4.4
+        run: |
+          sed -i 's/"EngineAssociation": "5.9"/"EngineAssociation": "5.4"/' project/Jiuxiao.uproject
+          sed -i 's/BuildConfiguration=PPB_Development/BuildConfiguration=PPBC_Development/' project/Config/DefaultGame.ini
+          python3 - <<'PY'
+          import re, uuid, pathlib
+          p = pathlib.Path("project/Config/DefaultGame.ini")
+          t = p.read_text()
+          t = re.sub(r"ProjectID=.*", f"ProjectID={uuid.uuid4().hex}", t, count=1)
+          p.write_text(t)
+          PY
+          grep -n "BuildConfiguration\|ProjectID" project/Config/DefaultGame.ini
+
+      - name: Stream-extract UE 5.4.4 engine
+        env:
+          GH_TOKEN: ${{ secrets.SHIGUANG_READ_TOKEN }}
+          ENGINE_REPO: Fishbone67/shiguang-home
+          ENGINE_RELEASE: engine-relay-544
+          ENGINE_CHUNK_PREFIX: e54_
+        run: |
+          python3 tools/extract_engine.py --dest "$HOME/UE5"
+          test -f "$HOME/UE5/Engine/Build/BatchFiles/Linux/Build.sh" || { echo "::error::ENGINE_EXTRACT_FAILED"; exit 1; }
+          df -h / | tail -1
+
+      - name: Compile (headless C++)
+        id: build
+        run: |
+          UE_ROOT="$HOME/UE5"
+          chmod +x "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh"
+          set +e
+          "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" JiuxiaoEditor Linux Development -project="$GITHUB_WORKSPACE/project/Jiuxiao.uproject" -WaitMutex > build.log 2>&1
+          EXIT=$?
+          set -e
+          echo "exit_code=$EXIT"
+          tail -5 build.log || true
+          exit $EXIT
+
+      - name: Automation harness probe (nullrhi, zero-test sanity)
+        id: probe
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          if [ ! -f "$EDITOR" ]; then echo "::error::EDITOR_NOT_PRESENT"; exit 1; fi
+          chmod +x "$EDITOR" || true
+          set +e
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/Jiuxiao.uproject" \
+            -nullrhi -unattended -nosplash -stdout \
+            -ExecCmds="Automation RunTests Jiuxiao; Quit" \
+            -TestExit="Automation Test Queue Empty" > automation.log 2>&1
+          EXIT=$?
+          set -e
+          echo "automation_exit=$EXIT"
+          echo "automation_exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "--- automation log tail ---"
+          tail -40 automation.log || true
+          echo "--- automation-related lines ---"
+          grep -iE "automation|LogAutomation" automation.log | head -20 || echo "no automation lines found"
+
+      - name: Probe verdict
+        run: |
+          echo "probe_exit=${{ steps.probe.outputs.automation_exit }}"
+          echo "VERDICT: exit 0 + queue-empty means the automation harness runs headless on free runners."
+          echo "Next step: add real spec tests to the project repo and run them the same way."
