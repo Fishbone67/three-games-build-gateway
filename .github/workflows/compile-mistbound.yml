@@ -89,8 +89,10 @@ jobs:
           for so in project/Binaries/Linux/libUnrealEditor-MistboundLostIsles*.so; do [ -f "$so" ] && { echo "deps of $so:"; ldd "$so" 2>/dev/null | grep -E "not found" | head -10 || echo "  all deps resolved"; }; done || true
           grep -E "LogModuleManager|LogStreaming|Failed to load|dlopen|cannot open shared|Loading module|Project module|LogTargetPlatformManager: Display: Loaded TargetPlatform 'Linux'" genmap.log | head -40 || true
           grep -cE "LogModuleManager" genmap.log || true
-          echo "--- genmap.log tail 80 (full crash context) ---"
-          tail -80 genmap.log || true
+          echo "--- genmap.log main-process lines (crash-reporter removed) ---"
+          grep -vE "CrashReportCoreLog|LogAnalytics|LogCrashDebugHelper|LogInit:  - |LogInit: CreateHttpThread|LogTextLocalizationManager|LogPackageLocalizationCache" genmap.log | tail -70 || true
+          echo "--- Diagnostics.txt (crash callstack) ---"
+          cat project/Saved/Crashes/*/Diagnostics.txt 2>/dev/null | head -80 || true
           echo "--- engine dir check: PythonScriptPlugin & Niagara binaries ---"
           ls "$HOME/UE5/Engine/Plugins" 2>/dev/null || true
           ls "$HOME/UE5/Engine/Binaries/Linux/" 2>/dev/null | head -20 || true
