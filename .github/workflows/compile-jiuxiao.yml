@@ -127,6 +127,28 @@ jobs:
           echo "editor_exit=$EXIT"
           tail -30 editor.log || true
 
+      - name: Automation tests (nullrhi)
+        if: steps.build.outputs.exit_code == '0'
+        run: |
+          UE_ROOT="$HOME/UE5"
+          EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          if [ ! -f "$EDITOR" ]; then echo "::error::EDITOR_NOT_PRESENT"; exit 1; fi
+          chmod +x "$EDITOR" || true
+          set +e
+          timeout 900 "$EDITOR" "$GITHUB_WORKSPACE/project/Jiuxiao.uproject" \
+            -nullrhi -unattended -nosplash -stdout \
+            -ExecCmds="Automation RunTests Jiuxiao; Quit" \
+            -TestExit="Automation Test Queue Empty" > automation.log 2>&1
+          EXIT=$?
+          set -e
+          echo "automation_exit=$EXIT"
+          echo "--- automation log tail ---"
+          tail -40 automation.log || true
+          echo "--- automation-related lines ---"
+          grep -iE "automation|LogAutomation" automation.log | head -20 || echo "no automation lines found"
+          # exit 0 = all tests passed; non-zero = test failure or no tests matched (both must fail the job)
+          exit $EXIT
+
       - name: Map asset inventory
         if: steps.build.outputs.exit_code == '0'
         run: |
