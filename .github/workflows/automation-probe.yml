@@ -88,9 +88,11 @@ jobs:
           tail -40 automation.log || true
           echo "--- automation-related lines ---"
           grep -iE "automation|LogAutomation" automation.log | head -20 || echo "no automation lines found"
+          # exit 0 = all tests passed; non-zero = test failure or no tests matched (both must fail the job)
+          exit $EXIT
 
       - name: Probe verdict
+        if: success()
         run: |
           echo "probe_exit=${{ steps.probe.outputs.automation_exit }}"
-          echo "VERDICT: exit 0 + queue-empty means the automation harness runs headless on free runners."
-          echo "Next step: add real spec tests to the project repo and run them the same way."
+          echo "VERDICT: all Jiuxiao automation tests passed headless on free runners."
