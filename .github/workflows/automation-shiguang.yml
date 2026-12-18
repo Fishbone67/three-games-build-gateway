@@ -86,6 +86,10 @@ jobs:
           echo "automation_exit=$EXIT"
           echo "--- automation log tail ---"
           tail -40 automation.log || true
+          echo "--- failed test lines ---"
+          grep -nE "Result=\{Fail\}|Result=\{Inconclusive\}" automation.log | head -30 || echo "no failed tests found"
+          echo "--- failure context ---"
+          grep -B3 -A10 "Result={Fail}" automation.log | head -120 || true
           echo "--- automation-related lines ---"
           grep -iE "automation|LogAutomation" automation.log | head -20 || echo "no automation lines found"
           # exit 0 = all tests passed; non-zero = test failure or no tests matched (both must fail the job)
