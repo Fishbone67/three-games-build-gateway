@@ -179,7 +179,13 @@ jobs:
         if: always()
         run: |
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
-          if [ "$EXIT" != "0" ]; then echo "::error::BUILD_FAILED_EXIT_${EXIT}"; exit 1; fi
+          if [ "$EXIT" != "0" ]; then
+            echo "--- build error lines ---"
+            grep -nE "error:|Error:" build.log | head -80 || true
+            tail -40 build.log || true
+            echo "::error::BUILD_FAILED_EXIT_${EXIT}"
+            exit 1
+          fi
           EDITOR_EXIT="${{ steps.editor.outputs.editor_exit || 'skipped' }}"
           if [ "$EDITOR_EXIT" != "0" ] && [ "$EDITOR_EXIT" != "skipped" ]; then echo "::error::EDITOR_STARTUP_FAILED_EXIT_${EDITOR_EXIT}"; exit 1; fi
           echo "build=ok editor_startup_exit=${EDITOR_EXIT}"
