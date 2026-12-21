@@ -65,7 +65,14 @@ jobs:
           EXIT=$?
           set -e
           echo "exit_code=$EXIT"
-          tail -5 build.log || true
+          if [ "$EXIT" -ne 0 ]; then
+            echo "--- build error lines ---"
+            grep -nE "error:|Error:" build.log | head -80 || true
+            echo "--- build log tail ---"
+            tail -100 build.log || true
+          else
+            tail -5 build.log || true
+          fi
           exit $EXIT
 
       - name: Automation harness probe (nullrhi, zero-test sanity)
