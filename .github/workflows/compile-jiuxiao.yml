@@ -146,8 +146,18 @@ jobs:
           tail -40 automation.log || true
           echo "--- automation-related lines ---"
           grep -iE "automation|LogAutomation" automation.log | head -20 || echo "no automation lines found"
+          echo "--- failing test lines ---"
+          grep -E "Result=\{Fail\}|LogAutomationController: Error|Error: " automation.log | head -40 || echo "no failing lines found"
           # exit 0 = all tests passed; non-zero = test failure or no tests matched (both must fail the job)
           exit $EXIT
+
+      - name: Upload automation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: automation-log-${{ github.run_id }}
+          path: automation.log
+          retention-days: 3
 
       - name: Map asset inventory
         if: steps.build.outputs.exit_code == '0'
