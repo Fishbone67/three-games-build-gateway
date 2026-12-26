@@ -1,0 +1,34 @@
+name: Build Self-Heal Watchdog
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: {}
+permissions:
+  actions: write
+  contents: read
+jobs:
+  heal:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retrigger failed or stalled builds
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for wf in "Automation Mistbound - Job A" "Automation Shiguang - Job B" "Private Build Check - Job C"; do
+            info=$(gh run list --workflow "$wf" --limit 1 --json conclusion,status,createdAt --jq '.[0]')
+            status=$(echo "$info" | jq -r .status)
+            conclusion=$(echo "$info" | jq -r .conclusion)
+            created=$(echo "$info" | jq -r .createdAt)
+            echo "$wf => status=$status conclusion=$conclusion created=$created"
+            if [ "$status" = "completed" ] && [ "$conclusion" = "failure" ]; then
+              echo "Retriggering $wf (last run failed)"
+              gh workflow run "$wf" --ref main || true
+            fi
+            if [ "$status" = "in_progress" ]; then
+              age=$(( $(date -u +%s) - $(date -u -d "$created" +%s) ))
+              if [ $age -gt 18000 ]; then
+                echo "Retriggering $wf (stalled ${age}s)"
+                gh workflow run "$wf" --ref main || true
+              fi
+            fi
+          done
