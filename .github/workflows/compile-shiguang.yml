@@ -51,6 +51,68 @@ jobs:
           test -f "$HOME/UE5/Engine/Build/BatchFiles/Linux/Build.sh" || { echo "::error::ENGINE_EXTRACT_FAILED"; exit 1; }
           df -h / | tail -1
 
+      - name: Declaration self-check (fast fail on missing headers/declarations)
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          ROOT = os.path.join("project", "Source")
+          if not os.path.isdir(ROOT):
+              print("declaration self-check: no project/Source, skipping")
+              sys.exit(0)
+
+          mods = [d for d in os.listdir(ROOT)
+                  if os.path.isdir(os.path.join(ROOT, d))
+                  and os.path.exists(os.path.join(ROOT, d, d + ".Build.cs"))]
+
+          inc_re = re.compile(r'#include\s+"([^"]+\.h)"')
+          def_re = re.compile(r'^\s*[\w:<>~*&,\s]*?\b([A-Z]\w*)::(\w+)\s*\(', re.M)
+          cls_re = re.compile(r'\bclass\s+(?:[A-Z]\w*\s+)?([A-Z]\w+)\s*(?::|\{)')
+
+          headers = {}
+          for dp, dn, fn in os.walk(ROOT):
+              for f in fn:
+                  if f.endswith(".h") and not f.endswith(".generated.h"):
+                      headers.setdefault(os.path.splitext(f)[0], os.path.join(dp, f))
+
+          class_hdr = {}
+          for name, p in headers.items():
+              t = open(p, encoding="utf-8", errors="ignore").read()
+              for m in cls_re.finditer(t):
+                  class_hdr.setdefault(m.group(1), p)
+
+          errs = []
+          for dp, dn, fn in os.walk(ROOT):
+              for f in fn:
+                  if not (f.endswith(".cpp") and not f.endswith(".gen.cpp")):
+                      continue
+                  p = os.path.join(dp, f)
+                  t = open(p, encoding="utf-8", errors="ignore").read()
+                  for m in inc_re.finditer(t):
+                      inc = m.group(1)
+                      if "/" in inc and inc.split("/")[0] in mods:
+                          base = os.path.splitext(os.path.basename(inc))[0]
+                          if base not in headers:
+                              errs.append("%s: missing header for include %s" % (p, inc))
+                  for m in def_re.finditer(t):
+                      cls, meth = m.groups()
+                      if cls.endswith("Test") or cls in ("Super", "UObject", "ThisClass"):
+                          continue
+                      if meth == "StaticClass" or meth.startswith("Execute_"):
+                          continue
+                      h = class_hdr.get(cls)
+                      if h:
+                          ht = open(h, encoding="utf-8", errors="ignore").read()
+                          if not re.search(r'\b' + re.escape(meth) + r'\b', ht):
+                              errs.append("%s: '%s' of %s not declared in %s" % (p, meth, cls, h))
+
+          if errs:
+              print("::error::declaration self-check failed (%d issue(s))" % len(errs))
+              for e in errs[:40]:
+                  print("::error::" + e)
+              sys.exit(1)
+          print("declaration self-check ok (%d headers, %d classes, modules: %s)" % (len(headers), len(class_hdr), ",".join(mods)))
+          PY
       - name: Compile (headless C++)
         id: build
         run: |
