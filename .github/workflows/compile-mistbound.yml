@@ -194,12 +194,12 @@ jobs:
           DATE=$(date -u +%Y-%m-%d)
           DEST="PRIVATE_BUILDS/MISTBOUND/${DATE}/run-${{ github.run_number }}-exit${EXIT}.log"
           if [ -f genmap.log ] || [ -f verifymap.log ]; then { echo "=== build.log (tail 100) ==="; tail -100 build.log; echo; echo "=== genmap.log (tail 400) ==="; tail -400 genmap.log 2>/dev/null || true; echo; echo "=== verifymap.log (tail 120) ==="; tail -120 verifymap.log 2>/dev/null || true; echo; echo "=== maplist ==="; cat maplist.txt 2>/dev/null || true; } > combined.log; cp combined.log build.log; fi
-          B64=$(base64 -w0 build.log)
+          tail -c 900000 build.log | base64 -w0 > b64.txt
+          jq -n --arg msg "build log run ${{ github.run_number }}" --rawfile b b64.txt '{"message": $msg, "content": $b, "branch": "main"}' > payload.json
           SHA=$(gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" -q .sha 2>/dev/null || true)
-          ARGS=(-X PUT -H "Accept: application/vnd.github+json" -f message="build log run ${{ github.run_number }}" -f content="$B64" -f branch=main)
-          [ -n "$SHA" ] && ARGS+=(-f sha="$SHA")
-          gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" "${ARGS[@]}" -q .content.sha > /dev/null \
-            && echo "vault_store=ok" || { echo "vault_store=failed"; exit 1; }
+          [ -n "$SHA" ] && jq --arg sha "$SHA" '. + {"sha": $sha}' payload.json > payload.new.json && mv payload.new.json payload.json
+          gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" --input payload.json -q .content.sha > /dev/null \
+            && echo "vault_store=ok" || echo "vault_store=failed (non-fatal, run result unaffected)"
           if [ "$EXIT" = "0" ]; then echo "Private build check completed. Details are stored in the private project vault."
           else echo "Private build check failed. Details are stored in the private project vault."; fi
       - name: Reflect real build result
