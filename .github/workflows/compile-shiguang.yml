@@ -178,7 +178,7 @@ jobs:
           jq -n --arg msg "build log run ${{ github.run_number }}" --rawfile b b64.txt '{"message": $msg, "content": $b, "branch": "main"}' > payload.json
           SHA=$(gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" -q .sha 2>/dev/null || true)
           [ -n "$SHA" ] && jq --arg sha "$SHA" '. + {"sha": $sha}' payload.json > payload.new.json && mv payload.new.json payload.json
-          gh api "repos/Fishbone67/three-games-studio-vault/contents/$DEST" --input payload.json -q .content.sha > /dev/null \
+          gh api -X PUT "repos/Fishbone67/three-games-studio-vault/contents/$DEST" --input payload.json -q .content.sha > /dev/null \
             && echo "vault_store=ok" || echo "vault_store=failed (non-fatal, run result unaffected)"
           if [ "$EXIT" = "0" ]; then echo "Private build check completed. Details are stored in the private project vault."
           else echo "Private build check failed. Details are stored in the private project vault."; fi
