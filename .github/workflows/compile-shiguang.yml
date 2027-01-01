@@ -188,6 +188,6 @@ jobs:
           EXIT="${{ steps.build.outputs.exit_code || '999' }}"
           GEN="${{ steps.genmap.outputs.gen_exit || '999' }}"
           VER="${{ steps.verifymap.outputs.verify_exit || '999' }}"
-          if [ "$EXIT" != "0" ]; then echo "::error::BUILD_FAILED_EXIT_${EXIT}"; exit 1; fi
+          if [ "$EXIT" != "0" ]; then echo "::error::BUILD_FAILED_EXIT_${EXIT}"; echo "=== build.log error tail (diagnostic) ==="; grep -nE 'error|Error' build.log | tail -40 || true; tail -40 build.log || true; exit 1; fi
           if [ "$GEN" != "0" ]; then echo "::error::MAP_GEN_FAILED_EXIT_${GEN}"; exit 1; fi
           if [ "$VER" != "0" ]; then echo "::error::MAP_VERIFY_FAILED_EXIT_${VER}"; exit 1; fi
